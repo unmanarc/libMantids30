@@ -9,3 +9,10 @@ target_include_directories(json_numeric_accessors_test PRIVATE ${CMAKE_SOURCE_DI
 target_link_libraries(json_numeric_accessors_test PRIVATE Mantids30_DataFormat_JSON)
 add_test(NAME json_numeric_accessors COMMAND json_numeric_accessors_test)
 set_tests_properties(json_numeric_accessors PROPERTIES TIMEOUT 20 LABELS "json")
+
+find_package(Threads REQUIRED)
+add_executable(json_regex_template_test regex_template_test.cpp)
+target_include_directories(json_regex_template_test PRIVATE ${CMAKE_SOURCE_DIR})
+target_link_libraries(json_regex_template_test PRIVATE Mantids30_DataFormat_JSON Threads::Threads)
+add_test(NAME json_regex_template COMMAND json_regex_template_test)
+set_tests_properties(json_regex_template PROPERTIES TIMEOUT 20 LABELS "json")

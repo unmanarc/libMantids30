@@ -10,9 +10,10 @@ Mantids30 DataFormat JSON is a C++ library that provides helper functions for pa
 - jsoncpp-style JSON path resolution (`Path`)
 - Conversion helpers between JSON and C++ containers (`toMap`, `toStringList`, `fromSet`, ...)
 - `StreamableJSON` streamable object for writing JSON values to streams
+- Compiled `RegexTemplate` documents with typed numbered and named captures
 
 ## Dependencies
-- Boost C++ Libraries (boost.json)
+- Boost C++ Libraries (boost.json, boost.regex)
 
 ## Usage
 
@@ -83,3 +84,62 @@ Mantids30::DataFormat::JSON::StreamableJSON json;
 json.setValue(R"({"message": "hello"})");
 boost::json::value *value = json.processValue();
 ```
+
+### Compiling regex JSON templates
+
+Compile a `RegexTemplate` once and reuse it for successive Boost.Regex matches:
+
+```cpp
+#include <Mantids30/DataFormat/JSON/regex_template.h>
+
+using Mantids30::DataFormat::JSON::RegexTemplate;
+
+const RegexTemplate document(
+    R"({"test": (string)<$1>, "var2": (integer)<$count>})");
+const boost::regex expression(R"((\w+) (?<count>\d+))");
+const std::string input = "hello 42";
+boost::smatch matches;
+if (boost::regex_match(input, matches, expression))
+{
+    boost::json::value result = document.render(matches);
+    // {"test":"hello","var2":42}
+}
+// document.base() is {"test":"","var2":0}.
+```
+
+Unquoted `(type)<$group>` values extend JSON syntax. The quoted equivalent,
+`"(integer)<$count>"`, is supported for templates stored in ordinary JSON files.
+Placeholders can occupy the root value, object values or array elements. Object
+keys and strings that do not start with a placeholder marker remain literal;
+interpolation within a longer string is not supported. A string beginning with
+`(type)<$` is reserved for placeholders. Group selectors are nonnegative indices
+(`$0` is the entire match) or ASCII names matching `[A-Za-z_][A-Za-z0-9_]*`.
+
+| Type | Default | Capture conversion |
+| --- | --- | --- |
+| `string` | `""` | Exact captured bytes; Boost.JSON handles escaping when serialized |
+| `integer` | `0` (int64) | Signed decimal integer |
+| `unsigned` | `0` (uint64) | Unsigned decimal integer |
+| `number` | `0.0` (double) | Finite decimal/scientific number |
+| `boolean` | `false` | `true`/`1` or `false`/`0`, case sensitive |
+| `null` | `null` | Always null |
+
+Missing/unmatched groups and invalid or out-of-range conversions retain their
+defaults. Numeric conversion consumes the complete capture, accepts no leading
+`+` or whitespace, and uses `std::from_chars` independently of the process locale.
+The compiler therefore needs floating-point `std::from_chars` support. Invalid
+placeholder definitions or JSON syntax throw during construction.
+
+Rendering performs one deep copy and walks only the precompiled branches, using
+container indices instead of key or JSON path searches. Shared branch prefixes
+are visited once. Captures are read directly from contiguous input without
+temporary strings. Named captures use Boost.Regex lookup, including its selection
+of the matched alternative for duplicate names. No regex matching or JSON text
+parsing occurs during rendering.
+
+`render()` accepts `boost::smatch`, `boost::cmatch` and matches over mutable
+`std::string` iterators. The matched input must remain alive and unchanged during
+the call. Each result owns its values. A template may be shared between threads;
+each caller supplies its own match results. An optional second argument selects
+the result's Boost.JSON storage resource; concurrent callers must use a
+thread-safe resource or separate resources. There is no shared mutable cache.

@@ -54,6 +54,6 @@ foreach(LIB ${Mantids30_LIBRARIES})
 endforeach()
 
 find_package(PkgConfig REQUIRED)
-find_package(Boost REQUIRED COMPONENTS json)
+find_package(Boost REQUIRED COMPONENTS json regex)
 include_directories(${Boost_INCLUDE_DIRS})
-target_link_libraries(${LIB_NAME} Boost::json)
+target_link_libraries(${LIB_NAME} Boost::json Boost::regex)

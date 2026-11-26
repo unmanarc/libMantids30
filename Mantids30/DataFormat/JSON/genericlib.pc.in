@@ -8,5 +8,5 @@ Description: @PROJECT_DESCRIPTION@
 Version: @PROJECT_VERSION@
 
 Requires:
-Libs: -L${libdir} -l@LIB_NAME@ -lboost_json
+Libs: -L${libdir} -l@LIB_NAME@ -lboost_json -lboost_regex
 Cflags: -I${includedir}
