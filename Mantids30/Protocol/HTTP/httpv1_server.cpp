@@ -1,6 +1,8 @@
 #include "httpv1_server.h"
 
+#include <chrono>
 #include <memory>
+#include <utility>
 
 #include <Mantids30/Core/Memory/b_mmap.h>
 
@@ -157,7 +159,11 @@ bool Mantids30::Protocol::HTTP::HTTPv1_Server::changeToNextParserFromClientHeade
             return false;
         }
 
-        if (!onWebSocketHTTPClientHeadersReceived())
+        // Include application authentication and routing for an upgrade in access timings.
+        const auto executionStartedAt = std::chrono::steady_clock::now();
+        const bool accepted = onWebSocketHTTPClientHeadersReceived();
+        m_requestExecutionTimeMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - executionStartedAt).count();
+        if (!accepted)
         {
             connectionContinue = false;
             // Not authenticated or the endpoint does not exist.
@@ -195,6 +201,9 @@ bool Mantids30::Protocol::HTTP::HTTPv1_Server::changeToNextParserFromClientHeade
  */
 bool Mantids30::Protocol::HTTP::HTTPv1_Server::changeToNextParserFromClientRequestLine()
 {
+    // Consume the connection wait even when URI or header validation rejects this request.
+    m_requestQueueWaitTimeMs = std::exchange(m_pendingQueueWaitTimeMs, 0.0);
+    m_requestExecutionTimeMs = 0.0;
     // Request-line parsed; validate URI and HTTP version before reading headers.
     if (!prepareServerVersionOnURI())
     {
@@ -226,7 +235,10 @@ bool Mantids30::Protocol::HTTP::HTTPv1_Server::changeToNextParserFromClientReque
 bool Mantids30::Protocol::HTTP::HTTPv1_Server::changeToNextParserFromClientContentData()
 {
     // TODO: Streaming body support not yet implemented
+    // Measure application processing independently of client upload and response transmission.
+    const auto executionStartedAt = std::chrono::steady_clock::now();
     serverResponse.status.setCode(onHTTPClientContentReceived());
+    m_requestExecutionTimeMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - executionStartedAt).count();
 
     // Only check conditional headers on successful GET/HEAD responses (2xx)
     if (static_cast<uint16_t>(serverResponse.status.getCode()) >= 200 && static_cast<uint16_t>(serverResponse.status.getCode()) < 300)

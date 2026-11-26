@@ -15,7 +15,6 @@
 #include <optional>
 #include <regex>
 #include <string>
-#include <utility>
 
 using namespace Mantids30::Runtime::Logs;
 using namespace Mantids30::Protocol;
@@ -36,8 +35,6 @@ APIServer_ClientHandler::APIServer_ClientHandler(void *parent, const std::shared
 
 Mantids30::Protocol::HTTP::Status::Code APIServer_ClientHandler::onHTTPClientContentReceived()
 {
-    // A keep-alive connection stays on its worker; later requests are not queued again.
-    m_requestQueueWaitTimeMs = std::exchange(m_pendingQueueWaitTimeMs, 0.0);
     Mantids30::Protocol::HTTP::Status::Code ret = Mantids30::Protocol::HTTP::Status::Code::S_404_NOT_FOUND;
     std::string requestURI = clientRequest.getURI();
     bool isAPIURI = false;

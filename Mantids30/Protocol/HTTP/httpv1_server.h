@@ -147,6 +147,10 @@ public:
     static bool resolveLocalFilePathFromURI0E(const std::string &uri, std::string sServerDir, LocalRequestedFileInfo *info);
 
 protected:
+    // Pool timing is provided by the connection handler and consumed before URI validation.
+    double m_requestQueueWaitTimeMs = 0.0; ///< Queue wait attributed only to the first HTTP request.
+    double m_pendingQueueWaitTimeMs = 0.0; ///< Connection queue wait not yet attributed to a request.
+
     virtual void log(boost::property_tree::ptree &jWebLog) {}
 
     /**
@@ -285,9 +289,13 @@ private:
     void parseUserAgent();
     bool setupContentHandling(size_t &contentLength);
 
+    /**
+     * @brief Builds an access log entry with fractional millisecond processing and queue times.
+     * @param logValues Receives metadata and timings, excluding request reception and response transmission.
+     */
     void fillLogInformation(boost::property_tree::ptree &logValues);
 
-
+    double m_requestExecutionTimeMs = 0.0; ///< Application handling time; zero when rejected before dispatch.
 
     /////
     /// \brief m_staticContentElements
