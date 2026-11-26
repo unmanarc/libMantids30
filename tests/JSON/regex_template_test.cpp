@@ -263,26 +263,71 @@ static void checkInvalidTemplates()
         "(string)<$>", "(unknown)<$1>", "(integer)<$-1>", "(string)<$1bad>",
         "(string)<$9999999999999999999999999>", "(string)<$bad-name>",
         "(string)<$1", "(string)$1>", "{\"x\": (string)<$1> trailing}",
-        "[1,]", "{\"x\":\"unterminated}", "\"(string)<$>\""
+        "[1,]", "{\"x\":\"unterminated}", "\"(string)<$>\"",
+        R"({"valid": (string)<$1>, "invalid": "(unknown)<$1>"})"
     })
     {
-        bool rejected = false;
-        try
-        {
-            const RegexTemplate invalid(text);
-        }
-        catch (const std::exception &)
-        {
-            rejected = true;
-        }
-        require(rejected, "Malformed template was accepted");
+        const RegexTemplate invalid(text);
+        require(!invalid.error().empty(), "Malformed template did not record an error");
+        require(invalid.base().is_null() && invalid.placeholderCount() == 0,
+                "Invalid template retained a partial plan");
+        RegexTemplate::Errors errors;
+        require(invalid.render(RegexTemplate::NamedVariables{}, {}, &errors).is_null() && errors.size() == 1,
+                "Invalid template did not render safely with a diagnostic");
     }
+}
+
+/** @brief Parse JSON captures and report failures without exceptions or shared state. */
+static void checkJSONCaptures()
+{
+    const RegexTemplate document(R"({"value": (json)<$value>, "copy": "(json)<$value>"})");
+    require(document.error().empty() && document.placeholderCount() == 2,
+            "JSON placeholders did not compile");
+    const boost::regex expression("(?<value>[\\s\\S]*)");
+    const auto storage = boost::json::make_shared_resource<boost::json::monotonic_resource>();
+    RegexTemplate::Errors errors;
+    for (const std::string input : {
+        R"({"nested":[1,true,null,{"x":"text"}]})", "[1,2]", R"("escaped\ntext")",
+        "42", "-1.5e2", "true", "false", "null", "  [1]  "
+    })
+    {
+        boost::smatch matches;
+        require(boost::regex_match(input, matches, expression), "JSON fixture did not match");
+        const auto expected = boost::json::parse(input);
+        const auto result = document.render(matches, storage, &errors);
+        require(errors.empty() && result.as_object().at("value") == expected &&
+                result.as_object().at("copy") == expected, "Valid JSON capture failed");
+        require(result.as_object().at("value").storage() == storage, "JSON capture ignored storage");
+        const RegexTemplate::NamedVariables named = {{"value", MAKE_VAR(STRING, input)}};
+        require(document.render(named, {}, &errors) == result && errors.empty(),
+                "Named variable JSON parsing disagrees with captures");
+        const RegexTemplate root("(json)<$1>");
+        const RegexTemplate::IndexedVariables indexed = {{1, MAKE_VAR(STRING, input)}};
+        require(root.render(indexed, {}, &errors) == expected && errors.empty(),
+                "Indexed variable JSON parsing failed");
+    }
+    for (const std::string &input : std::vector<std::string>{"", "{", "[1,]", "null trailing", "nan", std::string("null\0", 5)})
+    {
+        boost::smatch matches;
+        require(boost::regex_match(input, matches, expression), "Invalid JSON fixture did not match");
+        require(document.render(matches, {}, &errors) == document.base() && errors.size() == 2,
+                "Invalid JSON did not preserve defaults and report each failure");
+        require(errors.front().find("$value") != std::string::npos, "Diagnostic omitted selector");
+        require(document.render(RegexTemplate::NamedVariables{{"value", MAKE_VAR(STRING, input)}}, {}, &errors)
+                    == document.base() && errors.size() == 2, "Invalid map JSON was not reported");
+    }
+    require(document.render(RegexTemplate::NamedVariables{}, {}, &errors) == document.base() && errors.empty(),
+            "Missing input emitted a warning or retained previous errors");
+    const RegexTemplate conversions("[(integer)<$v>, (unsigned)<$v>, (number)<$v>, (boolean)<$v>]");
+    const auto ignored = conversions.render(RegexTemplate::NamedVariables{{"v", MAKE_VAR(STRING, "bad")}}, {}, &errors);
+    require(ignored == conversions.base() && errors.size() == 4, "Scalar conversion errors were not reported");
+    require(document.error().empty(), "Rendering mutated compilation status");
 }
 
 /** @brief Share one immutable template between concurrent rendering threads. */
 static void checkConcurrency()
 {
-    const RegexTemplate document(R"({"value": (integer)<$value>})");
+    const RegexTemplate document(R"({"value": (integer)<$value>, "json": (json)<$value>})");
     const boost::regex expression("(?<value>[0-9]+)");
     std::vector<std::thread> workers;
     std::vector<int> successful(4, 0);
@@ -296,9 +341,12 @@ static void checkConcurrency()
             {
                 return;
             }
+            RegexTemplate::Errors errors;
             for (size_t iteration = 0; iteration < 1000; ++iteration)
             {
-                if (document.render(matches).as_object().at("value").as_int64() != static_cast<int64_t>(index + 1))
+                const auto result = document.render(matches, {}, &errors);
+                if (!errors.empty() || result.as_object().at("value").as_int64() != static_cast<int64_t>(index + 1) ||
+                    result.as_object().at("json") != result.as_object().at("value"))
                 {
                     return;
                 }
@@ -353,6 +401,7 @@ int main(int argc, char **argv)
         checkIndexedVariables();
         checkNamedVariables();
         checkInvalidTemplates();
+        checkJSONCaptures();
         checkConcurrency();
         std::cout << "JSON regex template checks passed\n";
         if (argc == 2 && std::string_view(argv[1]) == "--benchmark")

@@ -123,19 +123,32 @@ interpolation within a longer string is not supported. A string beginning with
 | `number` | `0.0` (double) | Finite decimal/scientific number |
 | `boolean` | `false` | `true`/`1` or `false`/`0`, case sensitive |
 | `null` | `null` | Always null |
+| `json` | `null` | Parse the text as any complete JSON value, including objects and arrays |
 
 Missing/unmatched groups and invalid or out-of-range conversions retain their
 defaults. Numeric conversion consumes the complete capture, accepts no leading
 `+` or whitespace, and uses `std::from_chars` independently of the process locale.
 The compiler therefore needs floating-point `std::from_chars` support. Invalid
-placeholder definitions or JSON syntax throw during construction.
+placeholder definitions or template JSON syntax are recorded in `document.error()`
+without throwing; invalid templates render as `null`. Captured JSON syntax errors
+also retain the default without throwing. Optional per-call diagnostics identify
+failed conversions and remain independent between concurrent callers:
+
+```cpp
+RegexTemplate::Errors warnings;
+auto result = document.render(matches, {}, &warnings);
+// Log document.error() or the entries in warnings as appropriate.
+```
+
+Diagnostics are cleared on each call, include any compilation error, and omit
+missing or unmatched inputs. All invalid scalar conversions are reported too.
 
 Rendering performs one deep copy and walks only the precompiled branches, using
 container indices instead of key or JSON path searches. Shared branch prefixes
 are visited once. Captures are read directly from contiguous input without
 temporary strings. Named captures use Boost.Regex lookup, including its selection
-of the matched alternative for duplicate names. No regex matching or JSON text
-parsing occurs during rendering.
+of the matched alternative for duplicate names. Rendering parses JSON text only
+for `json` placeholders; it does not perform regex matching.
 
 `render()` accepts `boost::smatch`, `boost::cmatch` and matches over mutable
 `std::string` iterators. The matched input must remain alive and unchanged during

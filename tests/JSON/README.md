@@ -20,7 +20,8 @@ no conversion depends on implicit interoperability between their view types.
 
 `json_regex_template_test` covers numbered/named/duplicate-name groups, nested
 containers, root values, all scalar defaults and conversions, numeric boundaries,
-invalid definitions, empty/unmatched captures, escaping and embedded NUL bytes,
+invalid definitions and conversion diagnostics, JSON captures and parse failures,
+empty/unmatched captures, escaping and embedded NUL bytes,
 copy/move independence, custom storage and concurrent use of one template.
 
 ```sh
