@@ -472,6 +472,7 @@ std::vector<Case> policyCases(const std::string &suite)
             {
                 cases.push_back({"endpoint_timing." + std::to_string(queueWait) + (rejectFirst ? ".rejected_first" : ".keep_alive"), [queueWait, rejectFirst]
                 {
+                    FilterFile files("[]");
                     Engine engine;
                     auto endpoints = std::make_shared<Endpoints>();
                     require(endpoints->addEndpoint(Method::POST, "timed", Web::Security::NONE, {}, nullptr,
@@ -486,6 +487,9 @@ std::vector<Case> policyCases(const std::string &suite)
                     engine.config.rpcLog->setDebug(true);
                     engine.config.webLog = std::make_shared<Mantids30::Runtime::Logs::WebLog>();
                     engine.config.webLog->config.useThreadedQueue = false;
+                    engine.config.webLog->config.logDirectory = files.directory.string();
+                    engine.config.webLog->config.logFile = "access.json";
+                    require(engine.config.webLog->start(), "Cannot start JSON access log");
                     auto socket = std::make_shared<Mantids30::Network::Sockets::Socket_Stream_Dummy>();
                     socket->setExecutionQueueWaitTimeMs(queueWait);
                     auto handler = engine.createNewAPIServer_ClientHandler(&engine, socket);
@@ -508,8 +512,63 @@ std::vector<Case> policyCases(const std::string &suite)
                         ++count;
                     }
                     require(count == (rejectFirst ? 1U : 2U), "Missing endpoint timing logs or fractional milliseconds");
+
+                    // Verify actual file output, including numeric JSON types and one entry per request.
+                    std::ifstream accessLog(files.directory / "access.json");
+                    std::string line;
+                    count = 0;
+                    while (std::getline(accessLog, line))
+                    {
+                        const auto entry = boost::json::parse(line);
+                        require(entry.at("executionTimeMs").is_double() && entry.at("queueWaitTimeMs").is_double(),
+                                "JSON access log timings must be numbers");
+                        require(entry.at("queueWaitTimeMs").as_double() == (count == 0 ? queueWait : 0.0),
+                                "JSON access log reused a previous request's queue wait");
+                        const double executionTime = entry.at("executionTimeMs").as_double();
+                        require(executionTime >= 0.0 && (rejectFirst && count == 0 ? true : executionTime >= 5.0),
+                                "JSON access log omitted internal processing time");
+                        ++count;
+                    }
+                    require(count == 2, "Expected one JSON access log entry per HTTP request");
                 }});
             }
+        }
+        for (const std::string format : {"json", "combined"})
+        {
+            cases.push_back({"web_log_protocol_rejection." + format, [format]
+            {
+                FilterFile files("[]");
+                Engine engine;
+                engine.config.webLog = std::make_shared<Mantids30::Runtime::Logs::WebLog>();
+                auto &log = *engine.config.webLog;
+                log.config.useThreadedQueue = false;
+                log.config.logDirectory = files.directory.string();
+                log.config.logFile = "access.log";
+                log.config.setLogFormat(format);
+                require(log.start(), "Cannot start access log");
+                auto socket = std::make_shared<Mantids30::Network::Sockets::Socket_Stream_Dummy>();
+                socket->setExecutionQueueWaitTimeMs(12.345);
+                auto handler = engine.createNewAPIServer_ClientHandler(&engine, socket);
+                handler->config = &engine.config;
+                // Missing Host rejects the request before application dispatch.
+                feed(*handler, "GET / HTTP/1.1\r\nConnection: close\r\n\r\n", 7);
+                std::ifstream accessLog(files.directory / "access.log");
+                std::string line;
+                require(bool(std::getline(accessLog, line)), "Missing rejected request access log");
+                if (format == "json")
+                {
+                    const auto entry = boost::json::parse(line);
+                    require(entry.at("executionTimeMs").as_double() == 0.0
+                                && entry.at("queueWaitTimeMs").as_double() == 12.345,
+                            "Protocol rejection lost access log timings");
+                }
+                else
+                {
+                    require(line.find(" executionTimeMs=0.000 queueWaitTimeMs=12.345") != std::string::npos,
+                            "Combined access log lost fractional millisecond timings");
+                }
+                require(!std::getline(accessLog, line), "Rejected request produced duplicate access log entries");
+            }});
         }
     }
     return cases;
