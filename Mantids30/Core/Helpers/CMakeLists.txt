@@ -27,7 +27,12 @@ configure_file( "genericlib.pc.in" "${LIB_NAME}.pc" @ONLY )
 target_include_directories(${LIB_NAME} PRIVATE .)
 
 find_package(Boost REQUIRED)
-target_link_libraries(${LIB_NAME} Boost::boost)
+find_package(Threads REQUIRED)
+target_link_libraries(${LIB_NAME} Boost::boost Threads::Threads)
+
+if(WIN32)
+    target_link_libraries(${LIB_NAME} psapi)
+endif()
 
 install(
         TARGETS ${LIB_NAME}

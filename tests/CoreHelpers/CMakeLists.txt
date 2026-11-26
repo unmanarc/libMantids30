@@ -1,0 +1,6 @@
+find_package(Threads REQUIRED)
+add_executable(resource_monitor_test resource_monitor_test.cpp)
+target_include_directories(resource_monitor_test PRIVATE ${CMAKE_SOURCE_DIR})
+target_link_libraries(resource_monitor_test PRIVATE Mantids30_Core_Helpers Threads::Threads)
+add_test(NAME core_helpers_resource_monitor COMMAND resource_monitor_test)
+set_tests_properties(core_helpers_resource_monitor PROPERTIES TIMEOUT 20 LABELS "helpers;resources")
