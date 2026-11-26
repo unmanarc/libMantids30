@@ -350,7 +350,11 @@ int Mantids30::Protocol::FastRPC1::processConnection(const std::shared_ptr<Manti
 
     stream->shutdownSocket();
 
-    connection->terminated = true;
+    {
+        // Publish termination under the predicate mutex to avoid a lost wakeup.
+        std::unique_lock<std::mutex> lk(connection->mtAnswers);
+        connection->terminated = true;
+    }
     connection->cvAnswers.notify_all();
 
     m_connectionsByKeyId.destroyElement(key);
@@ -443,14 +447,16 @@ boost::json::value Mantids30::Protocol::FastRPC1::runRemoteRPCMethod(const std::
     }
     connection->mtSocket->unlock();
 
-    // Time to wait for answers...
+    // Use one deadline so unrelated answers cannot extend this request's timeout.
+    const auto deadline = std::chrono::steady_clock::now() + Ms(m_remoteExecutionTimeoutInMS);
     for (;;)
     {
         std::unique_lock<std::mutex> lk(connection->mtAnswers);
 
-        // Process multiple signals until our answer comes...
-
-        if (connection->cvAnswers.wait_for(lk, Ms(m_remoteExecutionTimeoutInMS)) == std::cv_status::timeout)
+        // Check state before sleeping: the reader may have answered during the send.
+        if (!connection->cvAnswers.wait_until(lk, deadline, [&] {
+                return connection->answers.find(requestId) != connection->answers.end() || connection->terminated;
+            }))
         {
             // break by timeout. (no answer)
             eventRemoteExecutionTimedOut(connectionKey, mMethodName, payload);

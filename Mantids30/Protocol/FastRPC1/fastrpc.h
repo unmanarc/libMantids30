@@ -168,8 +168,9 @@ public:
      */
     void setMaxMessageSize(const uint32_t &value);
     /**
-     * @brief setRemoteExecutionTimeoutInMS Set the remote Execution Timeout for "runRemoteRPCMethod" function
-     * @param value timeout in milliseconds, default is 5secs (5000).
+     * @brief Set the reply wait timeout for runRemoteRPCMethod after sending the request.
+     * @param value Timeout in milliseconds; defaults to 5000.
+     * @note Unrelated replies and spurious notifications do not restart the timeout.
      */
     void setRemoteExecutionTimeoutInMS(const uint32_t &value);
     /**
