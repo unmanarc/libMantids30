@@ -8,6 +8,7 @@
 #include <Mantids30/Protocol/HTTP/rsp_status.h>
 
 
+#include <chrono>
 #include <memory>
 #include <string>
 
@@ -60,12 +61,17 @@ Mantids30::Protocol::HTTP::APIReturn ClientHandler::handleAPIRequest(const strin
     securityParameters.hasVerifiedJWTAccessTokenCookie = m_isAccessTokenCookieJWTVerified;
     securityParameters.hasVerifiedJWTAuthorizationHeader = m_isAuthorizationHeaderJWTVerified;
 
+    // Measure endpoint dispatch independently of connection queueing and HTTP parsing.
+    const auto executionStartedAt = std::chrono::steady_clock::now();
     Mantids30::Server::WebRESTFul::RESTful::Endpoints::HandleResult result = m_endpointsHandler[apiVersion]->handleEndpoint(httpMethodMode, endpointName, requestContext, currentScopes, isAdmin, securityParameters, &apiReturn);
+    const double executionTimeMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - executionStartedAt).count();
 
     switch (result)
     {
     case Mantids30::Server::WebRESTFul::RESTful::Endpoints::HandleResult::SUCCESS:
-        log(LogLevel::DEBUG, "restAPI", 2048, "API REST Endpoint Executed {ver=%u, mode=%s, endpoint=%s}", apiVersion, httpMethodMode.c_str(), endpointName.c_str());
+        // Embedded calls execute inline and do not enter the connection queue.
+        log(LogLevel::DEBUG, "restAPI", 2048, "API REST Endpoint Executed {ver=%u, mode=%s, endpoint=%s, executionTimeMs=%.3f, queueWaitTimeMs=%.3f}",
+            apiVersion, httpMethodMode.c_str(), endpointName.c_str(), executionTimeMs, m_isEmbeddedAPICall ? 0.0 : m_requestQueueWaitTimeMs);
         break;
     case Mantids30::Server::WebRESTFul::RESTful::Endpoints::HandleResult::INVALID_METHOD_MODE:
         log(LogLevel::WARNING, "restAPI", 2048, "API REST Invalid Endpoint Mode {ver=%u, mode=%s, endpoint=%s}", apiVersion, httpMethodMode.c_str(), endpointName.c_str());

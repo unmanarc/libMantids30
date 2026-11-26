@@ -4,6 +4,7 @@
 #include <Mantids30/DataFormat/JSON/json.h>
 #include <Mantids30/Core/Memory/streamable_string.h>
 #include <Mantids30/Protocol/HTTP/rsp_status.h>
+#include <Mantids30/Network/Sockets/socket_stream.h>
 
 
 #include <boost/algorithm/string.hpp>
@@ -14,6 +15,7 @@
 #include <optional>
 #include <regex>
 #include <string>
+#include <utility>
 
 using namespace Mantids30::Runtime::Logs;
 using namespace Mantids30::Protocol;
@@ -24,10 +26,18 @@ using namespace std;
 
 APIServer_ClientHandler::APIServer_ClientHandler(void *parent, const std::shared_ptr<StreamableObject> &sock)
     : HTTPv1_Server(sock)
-{}
+{
+    // Non-socket streams and connections handled without a pool have no queue wait.
+    if (const auto socket = std::dynamic_pointer_cast<Network::Sockets::Socket_Stream>(sock))
+    {
+        m_pendingQueueWaitTimeMs = socket->getExecutionQueueWaitTimeMs();
+    }
+}
 
 Mantids30::Protocol::HTTP::Status::Code APIServer_ClientHandler::onHTTPClientContentReceived()
 {
+    // A keep-alive connection stays on its worker; later requests are not queued again.
+    m_requestQueueWaitTimeMs = std::exchange(m_pendingQueueWaitTimeMs, 0.0);
     Mantids30::Protocol::HTTP::Status::Code ret = Mantids30::Protocol::HTTP::Status::Code::S_404_NOT_FOUND;
     std::string requestURI = clientRequest.getURI();
     bool isAPIURI = false;

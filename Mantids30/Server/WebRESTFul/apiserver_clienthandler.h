@@ -212,6 +212,7 @@ protected:
     Mantids30::Protocol::HTTP::Status::Code redirectUsingJS(const std::string &url);
 
     bool m_isEmbeddedAPICall = false;
+    double m_requestQueueWaitTimeMs = 0.0; ///< Connection queue wait, attributed only to the first HTTP request.
 
     // Websocket endpoints:
     std::shared_ptr<Mantids30::Server::WebRESTFul::WebSocket::Endpoints> m_websocketEndpoints;
@@ -219,6 +220,7 @@ protected:
     const Mantids30::Server::WebRESTFul::WebSocket::Endpoint *m_webSocketCurrentEndpoint = nullptr;
 
 private:
+    double m_pendingQueueWaitTimeMs = 0.0; ///< Consumed even if the first HTTP request is rejected or serves a file.
     std::string logUsername;
     std::string m_logSourcePath;
     void langProcessViaMantidsLang(const LocalRequestedFileInfo & fileInfo);
