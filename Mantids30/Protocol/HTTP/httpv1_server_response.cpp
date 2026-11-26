@@ -14,6 +14,8 @@ void Mantids30::Protocol::HTTP::HTTPv1_Server::fillLogInformation(boost::propert
     jWebLog.put("referer", clientRequest.getHeaderOption("Referer"));
     jWebLog.put("userAgent", clientRequest.getHeaderOption("User-Agent"));
     jWebLog.put("responseStatus", static_cast<uint16_t>(serverResponse.status.getCode()));
+    jWebLog.put("executionTimeMs", m_requestExecutionTimeMs);
+    jWebLog.put("queueWaitTimeMs", m_requestQueueWaitTimeMs);
 
     size_t strsize;
     if ((strsize = serverResponse.content.getStreamSize()) != std::numeric_limits<size_t>::max())
@@ -83,10 +85,6 @@ bool Mantids30::Protocol::HTTP::HTTPv1_Server::sendHTTPHeadersResponse()
 {
     // Act as a server. Send data from here.
     size_t strsize;
-
-    boost::property_tree::ptree jWebLog;
-    fillLogInformation(jWebLog);
-    log(jWebLog);
 
     // Not connection continue:
     if (!connectionContinue || clientRequest.getHeaderOption("Connection") == "close")

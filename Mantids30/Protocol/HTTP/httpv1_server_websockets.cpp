@@ -86,6 +86,10 @@ bool Mantids30::Protocol::HTTP::HTTPv1_Server::setupAndSendWebSocketHeaderRespon
 
     // Stream Server HTTP Headers
     serverResponse.immutableHeaders = true;
+    // A successful upgrade sends headers directly rather than a full HTTP response.
+    boost::property_tree::ptree jWebLog;
+    fillLogInformation(jWebLog);
+    log(jWebLog);
     return sendHTTPHeadersResponse();
 }
 

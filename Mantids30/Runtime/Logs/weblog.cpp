@@ -6,6 +6,8 @@
 #include <ctime>
 #include <filesystem>
 #include <memory>
+#include <iomanip>
+#include <locale>
 #include <optional>
 #include <sstream>
 #include <stdexcept>
@@ -15,6 +17,7 @@
 #include <Mantids30/Core/Helpers/strconv.h>
 
 #include <boost/algorithm/string.hpp>
+#include <boost/json.hpp>
 #include <boost/property_tree/json_parser.hpp>
 
 #ifndef WIN32
@@ -289,7 +292,17 @@ void WebLog::printLogToFile(const boost::property_tree::ptree *value)
         {
             std::ostringstream oss;
             boost::property_tree::write_json(oss, *value, /*pretty=*/false);
-            std::string unformattedJsonString = oss.str();
+            // Property Tree encodes every scalar as text. Preserve its existing schema,
+            // then expose durations as JSON numbers for aggregation by log consumers.
+            auto logEntry = boost::json::parse(oss.str());
+            for (const char *field : {"executionTimeMs", "queueWaitTimeMs"})
+            {
+                if (const auto duration = value->get_optional<double>(field))
+                {
+                    logEntry.as_object()[field] = *duration;
+                }
+            }
+            std::string unformattedJsonString = boost::json::serialize(logEntry) + '\n';
             m_logFileHandle << unformattedJsonString;
             m_logCurrentSize += unformattedJsonString.size();
         }
@@ -333,6 +346,19 @@ void WebLog::printLogToFile(const boost::property_tree::ptree *value)
             // Construct the Combined Log Format line
             std::string logLine = remoteHost + " " + identity + " " + user + " [" + formattedTimestamp + "] \"" + requestLine + "\" " + (responseStatus == 0 ? "-" : std::to_string(responseStatus))
                                   + " " + (bytesSent == std::nullopt ? "-" : std::to_string(*bytesSent)) + " \"" + referer + "\" \"" + userAgent + "\"";
+
+            // Append named durations so the standard access fields retain their positions.
+            std::ostringstream timings;
+            timings.imbue(std::locale::classic());
+            timings << std::fixed << std::setprecision(3);
+            for (const char *field : {"executionTimeMs", "queueWaitTimeMs"})
+            {
+                if (const auto duration = value->get_optional<double>(field))
+                {
+                    timings << ' ' << field << '=' << *duration;
+                }
+            }
+            logLine += timings.str();
 
             m_logFileHandle << logLine << '\n';
             m_logCurrentSize += logLine.size() + 1;

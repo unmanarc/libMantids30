@@ -55,4 +55,6 @@ foreach(LIB ${Mantids30_LIBRARIES})
     target_link_libraries(${LIB_NAME} ${LIBPREFIX}_${LIB})
 endforeach()
 
+find_package(Boost REQUIRED COMPONENTS json)
+target_link_libraries(${LIB_NAME} Boost::json)
 
