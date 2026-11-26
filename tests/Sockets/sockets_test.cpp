@@ -574,10 +574,13 @@ static void acceptors(bool pooled)
     auto listener = std::make_shared<Socket_TCP>();
     require(listener->listenOn(0, "127.0.0.1"), "listen failed");
     timeouts(*listener);
-    auto onConnect = [](void *, const std::shared_ptr<Socket_Stream> &peer)
+    auto onConnect = [](void *context, const std::shared_ptr<Socket_Stream> &peer)
     {
         char byte;
-        if (peer->readFull(&byte, 1))
+        // Verify that only pooled connections carry a measured execution queue wait.
+        const double queueWait = peer->getExecutionQueueWaitTimeMs();
+        const bool timingValid = *static_cast<bool *>(context) ? queueWait > 0.0 : queueWait == 0.0;
+        if (timingValid && peer->readFull(&byte, 1))
         {
             peer->writeFull(&byte, 1);
         }
@@ -609,6 +612,7 @@ static void acceptors(bool pooled)
         auto acceptor = std::make_shared<Acceptors::PoolThreaded>();
         acceptor->parameters.threadsCount = 3;
         acceptor->parameters.taskQueues = 2;
+        acceptor->callbacks.contextOnConnect = &pooled;
         acceptor->callbacks.onClientConnected = onConnect;
         acceptor->addAcceptorSocket(listener);
         acceptor->startInBackground();
@@ -626,6 +630,7 @@ static void acceptors(bool pooled)
     {
         auto acceptor = std::make_shared<Acceptors::MultiThreaded>();
         acceptor->parameters.setMaxConnectionsPerIP(32);
+        acceptor->callbacks.contextOnConnect = &pooled;
         acceptor->callbacks.onClientConnected = onConnect;
         acceptor->addAcceptorSocket(listener);
         acceptor->startInBackground();

@@ -6,6 +6,8 @@
 #include <filesystem>
 #include <fstream>
 #include <chrono>
+#include <regex>
+#include <thread>
 #include <unistd.h>
 
 namespace WebRESTFulTests {
@@ -69,27 +71,31 @@ public:
     }
 };
 
-std::string captureWarnings(const std::function<void()> &action)
+/** @brief Captures a log stream while executing a synchronous test action. */
+std::string captureLogs(const std::function<void()> &action, FILE *stream = stdout)
 {
     const auto closeFile = [](FILE *file) { std::fclose(file); };
     std::unique_ptr<FILE, decltype(closeFile)> output(std::tmpfile(), closeFile);
     require(bool(output), "Cannot create log capture");
-    std::fflush(stdout);
-    const int saved = ::dup(STDOUT_FILENO);
-    require(saved >= 0, "Cannot save stdout");
+    std::fflush(stream);
+    const int descriptor = ::fileno(stream);
+    const int saved = ::dup(descriptor);
+    require(saved >= 0, "Cannot save log stream");
     struct RestoreOutput
     {
         int saved;
+        FILE *stream;
+        int descriptor;
         ~RestoreOutput()
         {
-            std::fflush(stdout);
-            ::dup2(saved, STDOUT_FILENO);
+            std::fflush(stream);
+            ::dup2(saved, descriptor);
             ::close(saved);
         }
-    } restore{saved};
-    require(::dup2(::fileno(output.get()), STDOUT_FILENO) >= 0, "Cannot redirect stdout");
+    } restore{saved, stream, descriptor};
+    require(::dup2(::fileno(output.get()), descriptor) >= 0, "Cannot redirect log stream");
     action();
-    std::fflush(stdout);
+    std::fflush(stream);
     std::rewind(output.get());
     std::string result;
     char buffer[1024];
@@ -246,7 +252,7 @@ std::vector<Case> policyCases(const std::string &suite)
             auto socket = std::make_shared<Mantids30::Network::Sockets::Socket_Stream_Dummy>();
             LoggingHandler handler(&engine, socket);
             handler.config = &engine.config;
-            const auto output = captureWarnings([&]
+            const auto output = captureLogs([&]
             {
                 require(Web::HTMLIEngine::processResourceFile(&handler, file.path.string()) == Code::S_200_OK, "Template processing failed");
                 handler.handleAPIRequest("/", 1, "POST", "plain", {});
@@ -289,7 +295,7 @@ std::vector<Case> policyCases(const std::string &suite)
             auto socket = std::make_shared<Mantids30::Network::Sockets::Socket_Stream_Dummy>();
             LoggingHandler handler(&engine, socket);
             handler.config = &engine.config;
-            const auto output = captureWarnings([&]
+            const auto output = captureLogs([&]
             {
                 handler.handleAPIRequestFromFile("/outer%s.html", "/", 1, "POST", "nested", {});
                 require(!handler.isEmbeddedAPICall(), "Embedded call state was not restored after an exception");
@@ -457,6 +463,54 @@ std::vector<Case> policyCases(const std::string &suite)
             require(!config.setDocumentRootPath((file.directory / "missing").string()), "Nonexistent root accepted");
             require(config.getDocumentRootPath() == file.directory.string(), "Invalid path replaced document root");
         }});
+    }
+    if (suite == "timing")
+    {
+        for (const double queueWait : {0.0, 12.345})
+        {
+            for (const bool rejectFirst : {false, true})
+            {
+                cases.push_back({"endpoint_timing." + std::to_string(queueWait) + (rejectFirst ? ".rejected_first" : ".keep_alive"), [queueWait, rejectFirst]
+                {
+                    Engine engine;
+                    auto endpoints = std::make_shared<Endpoints>();
+                    require(endpoints->addEndpoint(Method::POST, "timed", Web::Security::NONE, {}, nullptr,
+                        +[](void *, const RequestContext &, Web::Sessions::ClientDetails &) -> APIReturn
+                        {
+                            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+                            return APIReturn(boost::json::object{{"ok", true}});
+                        }), "Cannot register timed endpoint");
+                    engine.endpointsHandler[1] = endpoints;
+                    engine.config.rpcLog = std::make_shared<Mantids30::Runtime::Logs::RPCLog>();
+                    engine.config.rpcLog->enableColorLogging = false;
+                    engine.config.rpcLog->setDebug(true);
+                    engine.config.webLog = std::make_shared<Mantids30::Runtime::Logs::WebLog>();
+                    engine.config.webLog->config.useThreadedQueue = false;
+                    auto socket = std::make_shared<Mantids30::Network::Sockets::Socket_Stream_Dummy>();
+                    socket->setExecutionQueueWaitTimeMs(queueWait);
+                    auto handler = engine.createNewAPIServer_ClientHandler(&engine, socket);
+                    handler->config = &engine.config;
+                    auto first = rawRequest("POST", rejectFirst ? "/api/v99/missing" : "/api/v1/timed", "{}");
+                    first.replace(first.find("Connection: close"), 17, "Connection: keep-alive");
+                    const auto output = captureLogs([&]
+                    {
+                        feed(*handler, first + rawRequest("POST", "/api/v1/timed", "{}"), 7);
+                    }, stderr);
+
+                    // A rejected first request must consume the connection wait as well.
+                    const std::regex timing(R"(API REST Endpoint Executed \{ver=1, mode=POST, endpoint=timed, executionTimeMs=([0-9]+\.[0-9]{3}), queueWaitTimeMs=([0-9]+\.[0-9]{3})\})");
+                    size_t count = 0;
+                    for (auto it = std::sregex_iterator(output.begin(), output.end(), timing); it != std::sregex_iterator(); ++it)
+                    {
+                        require(std::stod((*it)[1].str()) >= 5.0, "Execution timing omitted endpoint work");
+                        const double expectedQueueWait = !rejectFirst && count == 0 ? queueWait : 0.0;
+                        require(std::stod((*it)[2].str()) == expectedQueueWait, "Queue wait leaked across keep-alive requests");
+                        ++count;
+                    }
+                    require(count == (rejectFirst ? 1U : 2U), "Missing endpoint timing logs or fractional milliseconds");
+                }});
+            }
+        }
     }
     return cases;
 }
