@@ -18,6 +18,62 @@ RegexTemplate::RegexTemplate(std::string_view document)
     compile(m_base, m_plan);
 }
 
+boost::json::value RegexTemplate::render(const IndexedVariables &variables, boost::json::storage_ptr storage) const
+{
+    return renderVariables(variables, storage);
+}
+
+boost::json::value RegexTemplate::render(const NamedVariables &variables, boost::json::storage_ptr storage) const
+{
+    return renderVariables(variables, storage);
+}
+
+template<class Key>
+boost::json::value RegexTemplate::renderVariables(
+    const std::map<Key, std::shared_ptr<Core::Memory::Abstract::Var>> &variables,
+    boost::json::storage_ptr storage) const
+{
+    boost::json::value result(m_base, storage);
+    apply(m_plan, result, [&](const Node &node, boost::json::value &value)
+    {
+        auto variable = variables.end();
+        if constexpr (std::is_same_v<Key, int>)
+        {
+            // Numeric maps cannot supply values for named selectors.
+            if (node.groupName.empty())
+            {
+                variable = variables.find(node.groupIndex);
+            }
+        }
+        else
+        {
+            variable = variables.find(node.groupName.empty() ? std::to_string(node.groupIndex) : node.groupName);
+        }
+        if (variable != variables.end() && variable->second)
+        {
+            replace(value, node.type, *variable->second);
+        }
+    });
+    return result;
+}
+
+void RegexTemplate::replace(boost::json::value &value, Type type, Core::Memory::Abstract::Var &variable)
+{
+    const auto scalar = variable.toJSON();
+    if (scalar.is_string())
+    {
+        const auto &text = scalar.as_string();
+        replace(value, type, std::string_view(text.data(), text.size()));
+    }
+    else if (scalar.is_number() || scalar.is_bool())
+    {
+        // Use JSON numeric spelling rather than toString(), which can round
+        // doubles. Strings above must remain unquoted and preserve all bytes.
+        const auto text = boost::json::serialize(scalar);
+        replace(value, type, std::string_view(text));
+    }
+}
+
 bool RegexTemplate::parsePlaceholder(std::string_view text, Node &node)
 {
     const auto marker = text.find(")<$");

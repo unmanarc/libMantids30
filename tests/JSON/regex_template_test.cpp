@@ -1,6 +1,9 @@
 #include <Mantids30/DataFormat/JSON/regex_template.h>
+#include <Mantids30/Core/Memory/a_double.h>
+#include <Mantids30/Core/Memory/a_string.h>
 
 #include <chrono>
+#include <cmath>
 #include <iostream>
 #include <stdexcept>
 #include <string>
@@ -9,6 +12,7 @@
 #include <vector>
 
 using Mantids30::DataFormat::JSON::RegexTemplate;
+namespace Abstract = Mantids30::Core::Memory::Abstract;
 
 /** @brief Fail a regression check with its diagnostic. */
 static void require(bool condition, const char *message)
@@ -159,6 +163,99 @@ static void checkInputs()
     require(custom == result && custom.storage() == storage, "Custom result storage was ignored");
 }
 
+/** @brief Fill numeric map selectors while preserving structure and missing defaults. */
+static void checkIndexedVariables()
+{
+    const RegexTemplate document(R"({
+        "whole": (string)<$0>, "nested": [(integer)<$1>, "(string)<$0>"],
+        "missing": (unsigned)<$2>, "pointer": (string)<$3>,
+        "null": (string)<$4>, "named": (string)<$name>,
+        "literal": "prefix (string)<$0>", "(string)<$0>": "literal key"
+    })");
+    const RegexTemplate::IndexedVariables variables = {
+        {0, MAKE_VAR(STRING, "hello")},
+        {1, Abstract::Var::makeAbstract(Abstract::Var::Type::INT64, "-42")},
+        {3, nullptr}, {4, MAKE_NULL_VAR}, {-1, MAKE_VAR(STRING, "unused")}
+    };
+    const auto result = document.render(variables);
+    require(result == boost::json::parse(R"({
+        "whole": "hello", "nested": [-42, "hello"], "missing": 0,
+        "pointer": "", "null": "", "named": "",
+        "literal": "prefix (string)<$0>", "(string)<$0>": "literal key"
+    })"), "Indexed variables changed replacements, defaults or literals");
+    require(document.render(RegexTemplate::IndexedVariables{}) == document.base(),
+            "Empty indexed map did not preserve defaults");
+    auto independent = document.render(variables);
+    independent.as_object().at("nested").as_array()[0] = 100;
+    require(document.render(variables) == result, "Map results share mutable JSON values");
+    require(variables.at(1)->toString() == "-42", "Rendering changed an abstract variable");
+
+    const auto storage = boost::json::make_shared_resource<boost::json::monotonic_resource>();
+    const auto custom = document.render(variables, storage);
+    require(custom == result && custom.storage() == storage, "Indexed map ignored result storage");
+    const RegexTemplate root("(integer)<$1>");
+    require(root.render(variables).as_int64() == -42, "Indexed root placeholder failed");
+}
+
+/** @brief Exercise named map conversions, binary strings, null values and precision. */
+static void checkNamedVariables()
+{
+    const RegexTemplate document(R"({
+        "text": (string)<$text>, "signed": (integer)<$signed>,
+        "unsigned": (unsigned)<$unsigned>, "number": (number)<$number>,
+        "boolean": (boolean)<$boolean>, "null": (null)<$text>,
+        "numeric": (string)<$01>, "repeated": ["(string)<$text>"],
+        "invalid": (integer)<$text>, "missing": (string)<$missing>,
+        "pointer": (string)<$pointer>, "nullable": (string)<$nullable>,
+        "array": (string)<$array>, "void": (string)<$void>
+    })");
+    const std::string text = std::string("quote\" slash\\ newline\n nul\0 tail", 32);
+    const double number = std::nextafter(1.0, 2.0);
+    const auto nullable = MAKE_VAR(STRING, "hidden");
+    nullable->setIsNull(true);
+    const RegexTemplate::NamedVariables variables = {
+        {"text", MAKE_VAR(STRING, text)},
+        {"signed", Abstract::Var::makeAbstract(Abstract::Var::Type::INT64, "-9223372036854775808")},
+        {"unsigned", Abstract::Var::makeAbstract(Abstract::Var::Type::UINT64, "18446744073709551615")},
+        {"number", MAKE_VAR(DOUBLE, number)},
+        {"boolean", Abstract::Var::makeAbstract(Abstract::Var::Type::BOOL, "true")},
+        {"1", MAKE_VAR(STRING, "numeric key")}, {"pointer", nullptr},
+        {"nullable", nullable}, {"void", MAKE_NULL_VAR},
+        {"array", Abstract::Var::makeAbstract(Abstract::Var::Type::STRINGLIST)}
+    };
+    const auto result = document.render(variables);
+    const auto &object = result.as_object();
+    require(object.at("text").as_string() == boost::json::string(text.data(), text.size()) &&
+            object.at("repeated").as_array()[0] == object.at("text"), "Named map corrupted string bytes");
+    require(object.at("signed").as_int64() == INT64_MIN && object.at("unsigned").as_uint64() == UINT64_MAX,
+            "Named map lost integer boundaries");
+    require(object.at("number").as_double() == number, "Abstract double lost precision");
+    require(object.at("boolean").as_bool() && object.at("null").is_null(), "Named map scalar types failed");
+    require(object.at("numeric") == "numeric key", "String map did not resolve canonical numeric key");
+    require(object.at("invalid").as_int64() == 0 && object.at("missing") == "" &&
+            object.at("pointer") == "" && object.at("nullable") == "" &&
+            object.at("array") == "" && object.at("void") == "", "Named map lost defaults");
+    require(document.render(RegexTemplate::NamedVariables{}) == document.base(),
+            "Empty named map did not preserve defaults");
+    require(boost::json::parse(boost::json::serialize(result)) == result, "Map string corrupted JSON");
+
+    // String variables must follow exactly the same conversion rules as captures.
+    const RegexTemplate conversions(R"([
+        (string)<$value>, (integer)<$value>, (unsigned)<$value>,
+        (number)<$value>, (boolean)<$value>, (null)<$value>
+    ])");
+    for (const std::string input : {"", "12", "-1.25e2", "true", "false", "0", "1", "12x",
+                                    " 12", "+12", "nan", "inf", "18446744073709551616"})
+    {
+        require(conversions.render(RegexTemplate::NamedVariables{{"value", MAKE_VAR(STRING, input)}}) == convert(input),
+                "Map and regex conversions disagree");
+    }
+    const RegexTemplate root("(number)<$number>");
+    const auto storage = boost::json::make_shared_resource<boost::json::monotonic_resource>();
+    const auto custom = root.render(variables, storage);
+    require(custom.as_double() == number && custom.storage() == storage, "Named root or custom storage failed");
+}
+
 /** @brief Reject malformed templates during compilation rather than rendering. */
 static void checkInvalidTemplates()
 {
@@ -253,6 +350,8 @@ int main(int argc, char **argv)
         checkStructure();
         checkConversions();
         checkInputs();
+        checkIndexedVariables();
+        checkNamedVariables();
         checkInvalidTemplates();
         checkConcurrency();
         std::cout << "JSON regex template checks passed\n";

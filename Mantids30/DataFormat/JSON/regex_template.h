@@ -1,8 +1,11 @@
 #pragma once
 
+#include <Mantids30/Core/Memory/a_var.h>
+
 #include <boost/json.hpp>
 #include <boost/regex.hpp>
 #include <cstddef>
+#include <map>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -12,7 +15,7 @@
 namespace Mantids30::DataFormat::JSON {
 
 /**
- * @brief Compiles typed regex placeholders into a reusable JSON document.
+ * @brief Compiles typed placeholders into a reusable JSON document.
  *
  * Values may be written as (string)<$1> or (integer)<$name>, optionally
  * enclosed in JSON quotes. Supported types are string, integer (int64),
@@ -25,12 +28,18 @@ namespace Mantids30::DataFormat::JSON {
  * the precompiled branches without parsing JSON, searching keys or scanning
  * literal values. Named capture lookup follows Boost.Regex semantics, including
  * duplicate names. Missing, unmatched or invalid captures retain their defaults.
+ * Replacements may also come from maps of Core/Memory abstract variables.
  * Concurrent render() calls are safe with separate results and a thread-safe
  * storage resource. The default Boost.JSON resource satisfies this requirement.
  */
 class RegexTemplate
 {
 public:
+    /** @brief Variables keyed by numeric placeholder indices, including zero. */
+    using IndexedVariables = std::map<int, std::shared_ptr<Core::Memory::Abstract::Var>>;
+    /** @brief Variables keyed by placeholder names or decimal indices. */
+    using NamedVariables = std::map<std::string, std::shared_ptr<Core::Memory::Abstract::Var>>;
+
     /**
      * @brief Compile a JSON template, accepting unquoted typed placeholders.
      * @param document JSON text extended with (type)<$index> / (type)<$name>.
@@ -73,10 +82,51 @@ public:
         boost::json::value result(m_base, storage);
         if (!matches.empty() && matches[0].matched)
         {
-            apply(m_plan, result, matches);
+            apply(m_plan, result, [&](const Node &node, boost::json::value &value)
+            {
+                if (node.groupName.empty() && static_cast<size_t>(node.groupIndex) >= matches.size())
+                {
+                    return;
+                }
+                const auto &capture = node.groupName.empty()
+                    ? matches[node.groupIndex]
+                    : matches.named_subexpression(node.groupName.data(), node.groupName.data() + node.groupName.size());
+                if (capture.matched)
+                {
+                    // Avoid dereferencing end() for empty captures. Other captures
+                    // reference contiguous input directly, including embedded NULs.
+                    const auto length = static_cast<size_t>(capture.second - capture.first);
+                    const std::string_view text = length == 0 ? std::string_view{}
+                        : std::string_view(std::addressof(*capture.first), length);
+                    replace(value, node.type, text);
+                }
+            });
         }
         return result;
     }
+
+    /**
+     * @brief Fill numeric placeholders from abstract variables without regex matching.
+     * @param variables Variables indexed by $0, $1, etc.; named placeholders keep defaults.
+     * @param storage Resource for the returned independent JSON document.
+     * @return Filled document using the same strict conversions as regex captures.
+     * @note toJSON() supplies scalar values: strings use their contents, numbers
+     * and booleans use their JSON spelling. Missing keys, null pointers, JSON null,
+     * arrays and objects retain defaults. Numeric precision is preserved before
+     * conversion. Variables must support concurrent reads if shared by renderers.
+     */
+    [[nodiscard]] boost::json::value render(const IndexedVariables &variables,
+                                            boost::json::storage_ptr storage = {}) const;
+
+    /**
+     * @brief Fill named and numeric placeholders from string-keyed abstract variables.
+     * @param variables Keys omit '$'; numeric selectors use their canonical decimal
+     * index (e.g. $01 looks up "1"). Conversions and defaults match IndexedVariables.
+     * @param storage Resource for the returned independent JSON document.
+     * @return Filled document without modifying the template or input variables.
+     */
+    [[nodiscard]] boost::json::value render(const NamedVariables &variables,
+                                            boost::json::storage_ptr storage = {}) const;
 
 private:
     /** @brief Native JSON representation and conversion for a placeholder. */
@@ -102,30 +152,21 @@ private:
     bool compile(boost::json::value &value, Node &node);
     /** @brief Assign a valid capture; leave the default unchanged on conversion failure. */
     static void replace(boost::json::value &value, Type type, std::string_view capture);
+    /** @brief Convert a scalar abstract variable through the common capture rules. */
+    static void replace(boost::json::value &value, Type type, Core::Memory::Abstract::Var &variable);
+    /** @brief Resolve either map key type while sharing the compiled traversal. */
+    template<class Key>
+    [[nodiscard]] boost::json::value renderVariables(
+        const std::map<Key, std::shared_ptr<Core::Memory::Abstract::Var>> &variables,
+        boost::json::storage_ptr storage) const;
 
-    /** @brief Walk the immutable index tree and read captures without temporary strings. */
-    template<class Iterator, class Allocator>
-    static void apply(const Node &node, boost::json::value &value,
-                      const boost::match_results<Iterator, Allocator> &matches)
+    /** @brief Walk the immutable index tree and resolve only placeholder leaves. */
+    template<class Resolver>
+    static void apply(const Node &node, boost::json::value &value, const Resolver &resolve)
     {
         if (node.placeholder)
         {
-            if (node.groupName.empty() && static_cast<size_t>(node.groupIndex) >= matches.size())
-            {
-                return;
-            }
-            const auto &capture = node.groupName.empty()
-                ? matches[node.groupIndex]
-                : matches.named_subexpression(node.groupName.data(), node.groupName.data() + node.groupName.size());
-            if (capture.matched)
-            {
-                // Avoid dereferencing end() for empty captures. Other captures
-                // reference contiguous input directly, including embedded NULs.
-                const auto length = static_cast<size_t>(capture.second - capture.first);
-                const std::string_view text = length == 0 ? std::string_view{}
-                    : std::string_view(std::addressof(*capture.first), length);
-                replace(value, node.type, text);
-            }
+            resolve(node, value);
             return;
         }
         for (const Node &child : node.children)
@@ -134,7 +175,7 @@ private:
             // Replacing leaves never changes parent container sizes or indices.
             auto &slot = node.object ? (value.as_object().begin() + child.index)->value()
                                      : value.as_array()[child.index];
-            apply(child, slot, matches);
+            apply(child, slot, resolve);
         }
     }
 
