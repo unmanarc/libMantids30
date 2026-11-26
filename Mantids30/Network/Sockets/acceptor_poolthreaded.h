@@ -7,6 +7,7 @@
 #include <Mantids30/Core/Threads/threaded.h>
 #include <Mantids30/Core/Threads/threadpool.h>
 #include <boost/property_tree/ptree.hpp>
+#include <chrono>
 #include <memory>
 #include <mutex>
 #include <thread>
@@ -155,6 +156,7 @@ private:
         std::string key;
 
         std::shared_ptr<Mantids30::Network::Sockets::Socket_Stream> clientSocket;
+        std::chrono::steady_clock::time_point queuedAt; ///< Start of the wait for a pool worker.
         char pad;
     };
 

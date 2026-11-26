@@ -100,6 +100,19 @@ public:
      */
     virtual bool postConnectSubInitialization() { return true; }
 
+    /**
+     * @brief Records the connection's wait for a pool worker, before protocol initialization.
+     * @param milliseconds Queue admission and residence time in fractional milliseconds.
+     * @note Set by the acceptor before handing the socket to the connection handler.
+     */
+    void setExecutionQueueWaitTimeMs(double milliseconds) { m_executionQueueWaitTimeMs = milliseconds; }
+
+    /**
+     * @brief Returns the connection's pool wait in fractional milliseconds, or zero without a pool.
+     * @return Time recorded before protocol initialization.
+     */
+    [[nodiscard]] double getExecutionQueueWaitTimeMs() const { return m_executionQueueWaitTimeMs; }
+
     ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
     // Basic R/W options:
     /**
@@ -139,6 +152,7 @@ protected:
     void readDeSync() override;
 
 private:
+    double m_executionQueueWaitTimeMs = 0.0; ///< Published before the connection handler starts.
     size_t mChunkSize = 8192;
 };
 

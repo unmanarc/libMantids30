@@ -72,6 +72,8 @@ void PoolThreaded::run()
                         taskData->clientSocket = clientSocket;
                         taskData->key = clientSocket->getRemotePairStr();
 
+                        // Include admission backpressure as part of the wait for execution.
+                        taskData->queuedAt = std::chrono::steady_clock::now();
                         if (!poolPtr->pushTask(&acceptorTask, taskData, this->parameters.timeoutMS, this->parameters.queuesKeyRatio, taskData->key))
                         {
                             if (this->callbacks.onClientAcceptTimeoutOccurred != nullptr)
@@ -141,6 +143,9 @@ void PoolThreaded::acceptorTask(const std::shared_ptr<void> &data)
     pthread_setname_np(pthread_self(), "poolthr:sckacpt");
 #endif
     ConnectionTaskData *taskData = static_cast<ConnectionTaskData *>(data.get());
+    // Stop queue timing before TLS or other protocol initialization begins.
+    taskData->clientSocket->setExecutionQueueWaitTimeMs(
+        std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - taskData->queuedAt).count());
     if (taskData->clientSocket->postAcceptSubInitialization())
     {
         // Start
