@@ -161,6 +161,10 @@ Public namespaces and source directories follow the same `Mantids30/<Group>/<Mod
 `Application`, `Server` and `Scripting`; see the
 [library map](docs/CLASSES.md#library-map) for every module.
 
+For new web applications, start with the [MantidsLang guide](docs/MANTIDSLANG-GUIDE.md),
+[backend tutorial](docs/BACKEND-GUIDE.md) and
+[application programming style](docs/WEBAPP-PROGRAMMING-STYLE.md).
+
 See the [namespace guide](docs/NAMESPACES.md) for the public API layout and usage examples.
 
 Include headers using their grouped paths, for example `Mantids30/ConfigBuilder/DataFormat_JWT/config_builder.h`,
