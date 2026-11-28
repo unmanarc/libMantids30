@@ -94,6 +94,14 @@ Specify whether mutations change runtime state, durable configuration or both.
 Expose save/reload requirements clearly. Define collection limits, stable IDs,
 pagination and restart behavior before expanding an in-memory demonstration.
 
+## Dependency ownership
+
+libMantids30 provides the web engine and local JWT builders. uFastAuthD3 provides
+and installs the external `uFastAuthD3_APISync` client, its headers and remote JWT
+builder. Link the installed pkg-config module explicitly when using remote
+validation/publication; do not assume the web engine downloads validation keys.
+See the [backend integration](BACKEND-GUIDE.md#optional-remote-jwt-validation-with-ufastauthd3-apisync).
+
 ## REST, authentication and validation
 
 Register endpoint authentication and scopes explicitly. `JWT_COOKIE_AUTH` does

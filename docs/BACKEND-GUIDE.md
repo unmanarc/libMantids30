@@ -1,7 +1,12 @@
 # Building a Mantids30 Web Backend from Scratch
 
 This tutorial creates a small HTTPS webapp using C++17, Mantids30,
-uFastAuthD3, APISync, cookie JWT and MantidsLang.
+uFastAuthD3, cookie JWT and MantidsLang.
+
+Mantids30 JWT builders validate tokens using locally provisioned keys.
+For remote discovery and access-control publication, uFastAuthD3 separately
+provides and installs `uFastAuthD3_APISync`; see the optional integration below.
+Supply the identity service's trusted public signing key before starting the backend.
 Read [MANTIDSLANG-GUIDE.md](MANTIDSLANG-GUIDE.md) and follow
 [WEBAPP-PROGRAMMING-STYLE.md](WEBAPP-PROGRAMMING-STYLE.md).
 
@@ -39,6 +44,7 @@ example_web/
 ├── src/main.cpp
 ├── etc/example_web/
 │   ├── webserver.conf
+│   ├── jwt.pub                  # Trusted JWT signing public key, supplied separately
 │   ├── ca.crt                   # Trusted uFastAuthD3 CA, supplied separately
 │   ├── server.crt               # HTTPS listener certificate
 │   └── server.key
@@ -79,7 +85,7 @@ foreach(component IN ITEMS
     Mantids30_Server_WebRESTFul
     Mantids30_ConfigBuilder_Server_WebRESTFul
     Mantids30_ConfigBuilder_Runtime_Logs
-    Mantids30_Client_APISync)
+    Mantids30_ConfigBuilder_DataFormat_JWT)
     pkg_check_modules(${component} REQUIRED IMPORTED_TARGET ${component})
     target_link_libraries(example_web PRIVATE PkgConfig::${component})
 endforeach()
@@ -97,7 +103,7 @@ application destinations relative to the prefix and use `DESTDIR` for staging.
 
 ```cpp
 /** @file @brief Minimal authenticated Mantids30 web application. */
-#include <Mantids30/Client/APISync/apisync.h>
+#include <Mantids30/ConfigBuilder/DataFormat_JWT/config_builder.h>
 #include <Mantids30/ConfigBuilder/Runtime_Logs/config_builder.h>
 #include <Mantids30/ConfigBuilder/Server_WebRESTFul/config_builder.h>
 #include <Mantids30/Network/Sockets/socket_tls.h>
@@ -226,7 +232,7 @@ public:
         return true;
     }
 
-    /** @brief Configure JWT, publish scopes and start the HTTPS listener. */
+    /** @brief Configure local JWT validation and start the HTTPS listener. */
     int _start(int, char *[], Runtime::Service::Arguments::GlobalArguments *arguments) override
     {
         // Startup failures must release the application's service lifetime wait.
@@ -235,29 +241,24 @@ public:
         const std::string apiKey = apiKeyEnvironment ? apiKeyEnvironment : Globals::config.get<std::string>("Authentication.APIKey", "");
         const std::string appName = Globals::config.get<std::string>("Authentication.AppName", "EXAMPLE_WEB");
         const auto webConfig = Globals::config.get_child_optional("WebService");
-        if (apiKey.empty() || boost::starts_with(apiKey, "REPLACEME") || appName.empty() || !webConfig || !webConfig->get_child_optional("APISync"))
+        if (apiKey.empty() || boost::starts_with(apiKey, "REPLACEME") || appName.empty() || !webConfig)
         {
-            Globals::appLog->log0(__func__, Runtime::Logs::CRITICAL, "Configure application credentials and WebService.APISync");
+            Globals::appLog->log0(__func__, Runtime::Logs::CRITICAL, "Configure application credentials and WebService");
             return EXIT_FAILURE;
         }
         const std::map<std::string, std::string> variables{{"APIKEY", apiKey}, {"APP", appName}};
         Globals::webServer.reset(ConfigBuilder::Server_WebRESTFul::Builder::createRESTfulEngine(
             *webConfig, Globals::appLog, Globals::rpcLog, appName, "/var/www/example_web/webroot",
-            ConfigBuilder::Server_WebRESTFul::REST_ENGINE_MANDATORY_SSL, variables));
+            ConfigBuilder::Server_WebRESTFul::REST_ENGINE_MANDATORY_SSL |
+                ConfigBuilder::Server_WebRESTFul::REST_ENGINE_NOCONFIG_JWT, variables));
         if (!Globals::webServer)
         {
             return EXIT_FAILURE;
         }
-        Client::APISync::APISyncParameters syncParameters;
-        syncParameters.loadFromInfoTree(webConfig->get_child("APISync"));
-        const auto syncResult = Client::APISync::updateAccessControlContext(
-            Globals::appLog.get(), &syncParameters, appName, apiKey,
-            boost::json::parse(R"([{"id":"stats","description":"Read items"},{"id":"control","description":"Create items"}])"),
-            boost::json::parse(R"([{"id":"EXAMPLE_READER","description":"Reader","scopes":["stats"]},{"id":"EXAMPLE_ADMIN","description":"Administrator","scopes":["stats","control"]}])"),
-            boost::json::parse(R"([{"id":"LOGIN","description":"Example login","parentActivity":null}])"));
-        if (!syncResult.is_object())
+        Globals::webServer->config.jwtValidator = ConfigBuilder::DataFormat_JWT::Builder::createJWTValidator(
+            Globals::appLog.get(), *webConfig, "JWT", variables);
+        if (!Globals::webServer->config.jwtValidator)
         {
-            Globals::appLog->log0(__func__, Runtime::Logs::CRITICAL, "Access control synchronization failed");
             return EXIT_FAILURE;
         }
         auto endpoints = std::make_shared<RESTful::Endpoints>();
@@ -293,8 +294,8 @@ The service lifecycle is:
 1. `_initvars` registers `--config-dir` and service lifetime settings.
 2. `_config` prepares TLS, loads secure INFO configuration, initializes loggers
    and changes working directory so relative certificate paths resolve predictably.
-3. `_start` requires credentials, constructs the engine/JWT configuration, publishes
-   access control, attaches API version 1 and starts the listener in the background.
+3. `_start` requires credentials, constructs the engine with local JWT validation,
+   attaches API version 1 and starts the listener in the background.
 4. Startup failure disables the infinite wait and returns failure.
 5. `_shutdown` destroys the engine while loggers/callback state remain alive.
 
@@ -356,23 +357,11 @@ WebService
             Path "/opt/mantids/var/www/example_web/global/assets"
         }
     }
-    APISync
-    {
-        APISyncHost "login.localhost"
-        APISyncPort 7081
-        UseTLS true
-        ; Current compatibility: also specify the CA path on the parent block.
-        PrivateCAPath "ca.crt"
-        TLS
-        {
-            CheckTLSPeer true
-            UsePrivateCA true
-            PrivateCAPath "ca.crt"
-        }
-    }
     JWT
     {
-        UseAPISync true
+        Algorithm "RS256"
+        PublicKeyFile "jwt.pub"
+        CreateIfNotPresent false
     }
     API
     {
@@ -439,13 +428,113 @@ In uFastAuthD3:
    and callback `https://localhost:33200/api/v1/callback`.
 3. Supply the trusted identity-service CA as `ca.crt`; verify the configured hostnames
    match its certificates. The HTTPS listener certificate is a separate certificate.
-4. Start the service so APISync publishes scopes/roles/LOGIN activity, then assign
-   `EXAMPLE_READER` or `EXAMPLE_ADMIN` to the intended users.
+4. Register the `stats` and `control` scopes, `EXAMPLE_READER` and `EXAMPLE_ADMIN`
+   roles, and `LOGIN` activity in the identity service. Assign the roles to the
+   intended users, provision its RS256 public signing key as `jwt.pub`, then start
+   the backend. Keep the local key current when the identity service rotates keys.
 5. Verify portal login, callback, cookie refresh and logout in the browser.
 
 `JWT_COOKIE_AUTH` selects authentication for an endpoint. It does not register
 an application, issue credentials, assign roles or provide CSRF protection by
 itself. Keep API origins, login origins and portal registration consistent.
+
+## Optional remote JWT validation with uFastAuthD3 APISync
+
+APISync is provided and installed by **uFastAuthD3**, not libMantids30. The local
+JWT bootstrap above remains usable without this client. For remote validation
+and access-control publication, install the external client and development files:
+
+```bash
+cmake -S /path/to/uFastAuthD3 -B /path/to/builds/uFastAuthD3 \
+    -DCMAKE_PREFIX_PATH=/opt/mantids -DCMAKE_INSTALL_PREFIX=/opt/mantids
+cmake --build /path/to/builds/uFastAuthD3 --target uFastAuthD3_APISync -j 4
+cmake --install /path/to/builds/uFastAuthD3 --component apisync
+cmake --install /path/to/builds/uFastAuthD3 --component apisync-devel
+```
+
+Use the actual source, build and prefix paths. The `apisync` component installs
+the runtime library; `apisync-devel` installs headers, link files and pkg-config
+metadata. Add the prefix's `lib/pkgconfig` (or `lib64/pkgconfig`) to
+`PKG_CONFIG_PATH`. The installed module is `uFastAuthD3_APISync`:
+
+```cmake
+pkg_check_modules(UFASTAUTHD3_APISYNC REQUIRED IMPORTED_TARGET uFastAuthD3_APISync)
+target_link_libraries(example_web PRIVATE PkgConfig::UFASTAUTHD3_APISYNC)
+```
+
+Add these headers to `main.cpp`:
+
+```cpp
+#include <uFastAuthD3/APISync/apisync.h>
+#include <uFastAuthD3/ConfigBuilder/DataFormat_JWT/config_builder.h>
+```
+
+Keep `REST_ENGINE_NOCONFIG_JWT` when constructing the engine. In `_start`, replace
+the local `ConfigBuilder::DataFormat_JWT::Builder::createJWTValidator` assignment
+and its null check with the following, before registering endpoints or starting
+listeners. The variables and `Globals` refer to the complete bootstrap above:
+
+```cpp
+Globals::webServer->config.jwtValidator = uFastAuthD3::ConfigBuilder::DataFormat_JWT::Builder::createJWTValidator(
+    Globals::appLog.get(), *webConfig, "JWT", variables);
+if (!Globals::webServer->config.jwtValidator)
+{
+    return EXIT_FAILURE;
+}
+const auto syncConfig = webConfig->get_child_optional("APISync");
+if (!syncConfig)
+{
+    Globals::appLog->log0(__func__, Runtime::Logs::CRITICAL, "Missing WebService.APISync");
+    return EXIT_FAILURE;
+}
+uFastAuthD3::APISync::APISyncParameters syncParameters;
+syncParameters.loadFromInfoTree(*syncConfig);
+const auto syncResult = uFastAuthD3::APISync::updateAccessControlContext(
+    Globals::appLog.get(), &syncParameters, appName, apiKey,
+    boost::json::parse(R"([{"id":"stats","description":"Read items"},{"id":"control","description":"Create items"}])"),
+    boost::json::parse(R"([{"id":"EXAMPLE_READER","description":"Reader","scopes":["stats"]},{"id":"EXAMPLE_ADMIN","description":"Administrator","scopes":["stats","control"]}])"),
+    boost::json::parse(R"([{"id":"LOGIN","description":"Example login","parentActivity":null}])"));
+if (!syncResult.is_object())
+{
+    Globals::appLog->log0(__func__, Runtime::Logs::CRITICAL, "Access control synchronization failed");
+    return EXIT_FAILURE;
+}
+```
+
+In `WebService`, replace the local `JWT` block and add a sibling `APISync` block:
+
+```text
+JWT
+{
+    UseAPISync true
+}
+APISync
+{
+    APISyncHost "login.localhost"
+    APISyncPort 7081
+    UseTLS true
+    TLS
+    {
+        CheckTLSPeer true
+        UsePrivateCA true
+        PrivateCAPath "ca.crt"
+    }
+}
+```
+
+The external builder reads `JWT.UseAPISync` and the sibling `APISync` settings,
+then retrieves the validation algorithm/key using `APP` and `APIKEY`. Remote
+failures return null; they do not fall back to generating local keys. Remote
+signing is unsupported. This mode does not need the local `jwt.pub` file.
+Use a trusted CA and matching identity-service hostname. Provision the application
+and API key first, then let startup publish scopes/roles and assign roles to users.
+
+The built-in Mantids30 JWT builder handles local configuration only. Setting
+`JWT.UseAPISync` without explicitly using the uFastAuthD3 builder does not enable
+remote validation. The external client namespace is `uFastAuthD3::APISync`, and
+the header path and pkg-config module must come from the uFastAuthD3 installation.
+Test this mode with an isolated APISync fixture as well as the deployed provider;
+a successful local-key test does not exercise remote discovery or publication.
 
 ## 4. Add the resource policy
 
@@ -613,7 +702,7 @@ installed libMantids30 (including its OpenSSL/runtime dependencies). Replace `/o
 prefix and external build directory. From the new project's root:
 
 ```bash
-export PKG_CONFIG_PATH="/opt/mantids/share/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
+export PKG_CONFIG_PATH="/opt/mantids/lib/pkgconfig:/opt/mantids/lib64/pkgconfig:/opt/mantids/share/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
 cmake -S . -B /path/to/builds/example_web \
     -DCMAKE_PREFIX_PATH=/opt/mantids \
     -DCMAKE_INSTALL_PREFIX=/opt/mantids \
@@ -638,7 +727,8 @@ openssl req -x509 -newkey rsa:2048 -nodes \
 chmod 600 etc/example_web/webserver.conf etc/example_web/server.key
 ```
 
-Supply the separate uFastAuthD3 CA file and actual application key before running.
+Supply the separate uFastAuthD3 CA file, trusted JWT public key and actual
+application key before running. The configured JWT algorithm must match the issuer.
 Trust the local listener certificate for browser testing. Do not replace the
 upstream CA with the listener certificate or disable upstream TLS verification.
 
@@ -655,7 +745,7 @@ than overwriting existing configuration with sample files.
 
 ## 7. Verify the contract
 
-Use an APISync fixture and test JWTs only inside an isolated test environment,
+Use a local validation key and test JWTs only inside an isolated test environment,
 with an application-specific integration harness. Do not replace deployed
 identity validation with a fixture. Check:
 
@@ -725,9 +815,7 @@ before persistence. See the
 
 ## Example validation scope
 
-The CMake/C++ bootstrap was compiled and linked against Mantids30 3.0.0.
-An isolated HTTPS/APISync fixture checked startup, cookie authentication, scopes,
-CSRF, malformed input, item creation/listing, reader/writer rendering, expression
-restrictions and resource policy. This does not validate a new deployment's
-identity portal, certificates or visual browser behavior. Repeat those checks
-for each new application and installed library version.
+The bootstrap uses local JWT validation with a separately provisioned public key.
+Compile the example against the installed library and run the checks above after
+changing configuration or authentication setup. Validate the identity portal,
+key rotation, certificates and visual browser behavior for each deployment.

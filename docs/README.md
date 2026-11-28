@@ -3,7 +3,7 @@
 | Document | Content |
 |----------|---------|
 | [MANTIDSLANG-GUIDE.md](MANTIDSLANG-GUIDE.md) | MantidsLang syntax, template composition, resource policy and browser contracts |
-| [BACKEND-GUIDE.md](BACKEND-GUIDE.md) | New authenticated web service: C++17, CMake, TLS, APISync and REST |
+| [BACKEND-GUIDE.md](BACKEND-GUIDE.md) | New authenticated web service: C++17, CMake, TLS, local JWT validation and REST |
 | [WEBAPP-PROGRAMMING-STYLE.md](WEBAPP-PROGRAMMING-STYLE.md) | Application starter conventions for code, ownership, UI and verification |
 | [PARSER.md](PARSER.md) | Parsing engine: `Parser`, `SubParser`, strategies and custom protocols |
 | [NAMESPACES.md](NAMESPACES.md) | Namespace layout and usage examples |

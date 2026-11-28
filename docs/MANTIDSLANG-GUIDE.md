@@ -298,3 +298,13 @@ for the installed library; browser cache options do not change server policy.
 5. Render untrusted text with escaping or DOM text nodes.
 6. Verify anonymous, reader and writer access, CSRF, invalid input and empty data.
 7. Test real login/callback/refresh/logout separately from isolated fixtures.
+
+## External identity synchronization dependency
+
+APISync is supplied and installed by uFastAuthD3 as `uFastAuthD3_APISync`,
+independently of libMantids30. Use `<uFastAuthD3/APISync/apisync.h>` and namespace
+`uFastAuthD3::APISync`. Remote JWT validation uses the external
+`uFastAuthD3::ConfigBuilder::DataFormat_JWT::Builder`, not the local-key Mantids30
+builder. See the [optional backend integration](BACKEND-GUIDE.md#optional-remote-jwt-validation-with-ufastauthd3-apisync)
+for linking, configuration and startup code. Browser auth helpers, server-side
+synchronization and local JWT validation are separate responsibilities.

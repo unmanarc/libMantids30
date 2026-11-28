@@ -18,7 +18,6 @@ directory. Nested namespaces describe APIs within a module, such as
 | `DB/MariaDB`, `DB/PostgreSQL`, `DB/SQLite3` | `Mantids30::DB::{MariaDB,PostgreSQL,SQLite3}` |
 | `Network/Interfaces`, `Network/Sockets`, `Network/Chains` | `Mantids30::Network::{Interfaces,Sockets,Chains}` |
 | `Protocol/HTTP` | `Mantids30::Protocol::HTTP`, including framing under `WebSocket` and URL codecs under `Encoders` / `Decoders` |
-| `Client/APISync` | `Mantids30::Client::APISync` |
 | `Protocol/MIME`, `Protocol/LineRecv` | `Mantids30::Protocol::{MIME,LineRecv}` |
 | `Protocol/FastRPC1` | `Mantids30::Protocol` |
 | `Runtime/Logs`, `Runtime/Service` | `Mantids30::Runtime::{Logs,Service}` |
