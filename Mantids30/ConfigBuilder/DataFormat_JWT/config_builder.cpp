@@ -4,7 +4,6 @@
 
 #include <Mantids30/DataFormat/JWT/jwt.h>
 
-#include <Mantids30/Client/APISync/apisync.h>
 #include <Mantids30/Core/Helpers/file.h>
 #include <Mantids30/Core/Helpers/random.h>
 #include <Mantids30/Runtime/Logs/loglevels.h>
@@ -24,203 +23,59 @@
 using namespace Mantids30;
 using namespace Mantids30::ConfigBuilder::DataFormat_JWT;
 
-std::shared_ptr<Mantids30::DataFormat::JWT> Mantids30::ConfigBuilder::DataFormat_JWT::Builder::createJWTSigner(Mantids30::Runtime::Logs::AppLog *log, const boost::property_tree::ptree &ptr, const std::string &configClassName, const std::map<std::string, std::string> &vars)
+std::shared_ptr<Mantids30::DataFormat::JWT> Mantids30::ConfigBuilder::DataFormat_JWT::Builder::createJWTSigner(Mantids30::Runtime::Logs::AppLog *log, const boost::property_tree::ptree &ptr, const std::string &configClassName, const std::map<std::string, std::string> &)
 {
-    Mantids30::Client::APISync::APISyncParameters apiSyncParameters;
-
-    if (ptr.get<bool>(configClassName + ".UseAPISync", false))
-    {
-        if (boost::optional<const boost::property_tree::ptree &> x = ptr.get_child_optional("APISync"))
-        {
-            apiSyncParameters.loadFromInfoTree(*x);
-        }
-    }
-
-    std::string algorithmName;
-    bool createIfNotPresent = false;
-
-    if (apiSyncParameters.apiSyncHost.empty())
-    {
-        // Read configuration
-        algorithmName = ptr.get<std::string>(configClassName + ".Algorithm", "HS256");
-        createIfNotPresent = ptr.get<bool>(configClassName + ".CreateIfNotPresent", true);
-    }
-    else
-    {
-        std::optional<boost::json::value> jwtconfig = getApplicationJWTConfig(log, &apiSyncParameters, vars);
-        if (jwtconfig)
-        {
-            algorithmName = Mantids30::DataFormat::JSON::ASSTRING( Mantids30::DataFormat::JSON::MEMBER_OR_NULL(*jwtconfig, "tokensConfiguration"), "signAlgorithm", "");
-        }
-        else
-        {
-            return nullptr;
-        }
-    }
-
-    // Validate algorithm
+    const auto algorithmName = ptr.get<std::string>(configClassName + ".Algorithm", "HS256");
+    const bool createIfNotPresent = ptr.get<bool>(configClassName + ".CreateIfNotPresent", true);
     if (!validateAlgorithm(log, algorithmName))
     {
         return nullptr;
     }
-
-    Mantids30::DataFormat::JWT::AlgorithmDetails algorithmDetails(algorithmName.c_str());
-
+    DataFormat::JWT::AlgorithmDetails algorithmDetails(algorithmName.c_str());
     if (algorithmDetails.isUsingHMAC)
     {
-        // HMAC-based signing
-        std::string hmacFilePath;
-        std::string hmacSecret;
-
-        if (apiSyncParameters.apiSyncHost.empty())
-        {
-            hmacFilePath = ptr.get<std::string>(configClassName + ".HMACSecretFile", "jwt/jwt_secret.key");
-            hmacSecret = loadHMACSecret(log, hmacFilePath, createIfNotPresent);
-        }
-        else
-        {
-            // Don´t return JWT signer from ApiSync
-            return nullptr;
-        }
-
-        return createHMACJWT(log, algorithmDetails, hmacSecret, "signing");
+        const auto secret = loadHMACSecret(log, ptr.get<std::string>(configClassName + ".HMACSecretFile", "jwt/jwt_secret.key"), createIfNotPresent);
+        return createHMACJWT(log, algorithmDetails, secret, "signing");
     }
-    else
+    const auto privateKey = loadRSAPrivateKey(log,
+        ptr.get<std::string>(configClassName + ".PrivateKeyFile", "jwt.key"),
+        ptr.get<std::string>(configClassName + ".PublicKeyFile", "jwt.pub"),
+        createIfNotPresent, ptr.get<uint16_t>(configClassName + ".CreateRSASize", 4096));
+    if (privateKey.empty())
     {
-        // RSA-based signing
-        std::string privateKeyFilePath;
-        std::string publicKeyFilePath;
-        uint16_t createRSASize;
-        std::string privateKey;
-
-        if (apiSyncParameters.apiSyncHost.empty())
-        {
-            privateKeyFilePath = ptr.get<std::string>(configClassName + ".PrivateKeyFile", "jwt.key");
-            publicKeyFilePath = ptr.get<std::string>(configClassName + ".PublicKeyFile", "jwt.pub");
-            createRSASize = ptr.get<uint16_t>(configClassName + ".CreateRSASize", 4096);
-            privateKey = loadRSAPrivateKey(log, privateKeyFilePath, publicKeyFilePath, createIfNotPresent, createRSASize);
-        }
-        else
-        {
-            // Don´t return JWT signer from ApiSync
-            return nullptr;
-        }
-
-        if (privateKey.empty())
-        {
-            return nullptr;
-        }
-
-        std::shared_ptr<Mantids30::DataFormat::JWT> jwtSigner = std::make_shared<Mantids30::DataFormat::JWT>(algorithmDetails.algorithm);
-        jwtSigner->setPrivateSecret(privateKey);
-        return jwtSigner;
+        return nullptr;
     }
+    auto signer = std::make_shared<DataFormat::JWT>(algorithmDetails.algorithm);
+    signer->setPrivateSecret(privateKey);
+    return signer;
 }
 
 std::shared_ptr<Mantids30::DataFormat::JWT> Mantids30::ConfigBuilder::DataFormat_JWT::Builder::createJWTValidator(Mantids30::Runtime::Logs::AppLog *log, const boost::property_tree::ptree &ptr, const std::string &configClassName,
-                                                                                           const std::map<std::string, std::string> &vars)
+                                                                                           const std::map<std::string, std::string> &)
 {
-    Mantids30::Client::APISync::APISyncParameters apiSyncParameters;
-
-    if (ptr.get<bool>(configClassName + ".UseAPISync", false))
-    {
-        if (boost::optional<const boost::property_tree::ptree &> x = ptr.get_child_optional("APISync"))
-        {
-            apiSyncParameters.loadFromInfoTree(*x);
-        }
-    }
-
-    std::string algorithmName;
-    bool createIfNotPresent = false;
-
-    if (apiSyncParameters.apiSyncHost.empty())
-    {
-        // Read configuration
-        algorithmName = ptr.get<std::string>(configClassName + ".Algorithm", "HS256");
-        createIfNotPresent = ptr.get<bool>(configClassName + ".CreateIfNotPresent", true);
-    }
-    else
-    {
-        std::optional<boost::json::value> jwtconfig = getApplicationJWTConfig(log, &apiSyncParameters, vars);
-        if (jwtconfig)
-        {
-            algorithmName = Mantids30::DataFormat::JSON::ASSTRING(Mantids30::DataFormat::JSON::MEMBER_OR_NULL(*jwtconfig, "tokensConfiguration"), "signAlgorithm", "");
-        }
-        else
-        {
-            return nullptr;
-        }
-    }
-
-    // Validate algorithm
+    const auto algorithmName = ptr.get<std::string>(configClassName + ".Algorithm", "HS256");
+    const bool createIfNotPresent = ptr.get<bool>(configClassName + ".CreateIfNotPresent", true);
     if (!validateAlgorithm(log, algorithmName))
     {
         return nullptr;
     }
-
-    Mantids30::DataFormat::JWT::AlgorithmDetails algorithmDetails(algorithmName.c_str());
-
+    DataFormat::JWT::AlgorithmDetails algorithmDetails(algorithmName.c_str());
     if (algorithmDetails.isUsingHMAC)
     {
-        // HMAC-based validation
-        std::string hmacFilePath;
-        std::string hmacSecret;
-        if (apiSyncParameters.apiSyncHost.empty())
-        {
-            hmacFilePath = ptr.get<std::string>(configClassName + ".HMACSecretFile", "jwt/jwt_secret.key");
-            hmacSecret = loadHMACSecret(log, hmacFilePath, createIfNotPresent);
-        }
-        else
-        {
-            std::optional<std::string> key = getApplicationJWTValidationKey(log, &apiSyncParameters, vars);
-            if (key)
-            {
-                hmacSecret = (*key);
-            }
-            else
-            {
-                return nullptr;
-            }
-        }
-        return createHMACJWT(log, algorithmDetails, hmacSecret, "validation");
+        const auto secret = loadHMACSecret(log, ptr.get<std::string>(configClassName + ".HMACSecretFile", "jwt/jwt_secret.key"), createIfNotPresent);
+        return createHMACJWT(log, algorithmDetails, secret, "validation");
     }
-    else
+    const auto publicKey = loadRSAPublicKey(log,
+        ptr.get<std::string>(configClassName + ".PublicKeyFile", "jwt.pub"),
+        ptr.get<std::string>(configClassName + ".PrivateKeyFile", "jwt.key"),
+        createIfNotPresent, ptr.get<uint16_t>(configClassName + ".CreateRSASize", 4096));
+    if (publicKey.empty())
     {
-        // RSA-based validation
-        std::string privateKeyFilePath;
-        std::string publicKeyFilePath;
-        uint16_t createRSASize;
-        std::string publicKey;
-
-        if (apiSyncParameters.apiSyncHost.empty())
-        {
-            privateKeyFilePath = ptr.get<std::string>(configClassName + ".PrivateKeyFile", "jwt.key");
-            publicKeyFilePath = ptr.get<std::string>(configClassName + ".PublicKeyFile", "jwt.pub");
-            createRSASize = ptr.get<uint16_t>(configClassName + ".CreateRSASize", 4096);
-            publicKey = loadRSAPublicKey(log, publicKeyFilePath, privateKeyFilePath, createIfNotPresent, createRSASize);
-        }
-        else
-        {
-            std::optional<std::string> key = getApplicationJWTValidationKey(log, &apiSyncParameters, vars);
-            if (key)
-            {
-                publicKey = (*key);
-            }
-            else
-            {
-                return nullptr;
-            }
-        }
-
-        if (publicKey.empty())
-        {
-            return nullptr;
-        }
-
-        std::shared_ptr<Mantids30::DataFormat::JWT> jwtValidator = std::make_shared<Mantids30::DataFormat::JWT>(algorithmDetails.algorithm);
-        jwtValidator->setPublicSecret(publicKey);
-        return jwtValidator;
+        return nullptr;
     }
+    auto validator = std::make_shared<DataFormat::JWT>(algorithmDetails.algorithm);
+    validator->setPublicSecret(publicKey);
+    return validator;
 }
 
 std::shared_ptr<Mantids30::DataFormat::JWT> Mantids30::ConfigBuilder::DataFormat_JWT::Builder::createJWTValidator(Mantids30::Runtime::Logs::AppLog *log, const std::string &algorithm, const std::string &key)

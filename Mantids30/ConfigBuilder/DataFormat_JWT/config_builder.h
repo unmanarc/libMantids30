@@ -14,7 +14,7 @@ public:
     // ==================== MAIN FACTORY FUNCTIONS ====================
 
     /**
-     * @brief Creates a JWT signer instance
+     * @brief Creates a JWT signer from local keys.
      * @param log Application logger
      * @param ptr Configuration property tree
      * @param configClassName Configuration class name prefix
@@ -24,7 +24,7 @@ public:
                                                             const std::map<std::string, std::string> &vars = {});
 
     /**
-     * @brief Creates a JWT validator instance from configuration
+     * @brief Creates a JWT validator from local configuration.
      * @param log Application logger
      * @param ptr Configuration property tree
      * @param configClassName Configuration class name prefix

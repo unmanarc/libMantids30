@@ -45,7 +45,6 @@ endif()
 
 set(Mantids30_LIBRARIES
     Runtime_Logs
-    Client_APISync
     DataFormat_JWT
     DataFormat_JSON
 )

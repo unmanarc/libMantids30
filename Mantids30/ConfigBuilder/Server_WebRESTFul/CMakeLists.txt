@@ -47,7 +47,6 @@ set(Mantids30_LIBRARIES
     Runtime_Logs
     Server_WebRESTFul
     DataFormat_JWT
-    Client_APISync
     ConfigBuilder_Runtime_Logs
     ConfigBuilder_DataFormat_JWT
 )
