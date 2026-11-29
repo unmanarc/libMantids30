@@ -1,0 +1,5 @@
+add_executable(mantidslang_dynamic_path_test dynamic_path_test.cpp)
+target_include_directories(mantidslang_dynamic_path_test PRIVATE ${CMAKE_SOURCE_DIR})
+target_link_libraries(mantidslang_dynamic_path_test PRIVATE Mantids30_Scripting_MantidsLang)
+add_test(NAME mantidslang_dynamic_path COMMAND mantidslang_dynamic_path_test)
+set_tests_properties(mantidslang_dynamic_path PROPERTIES TIMEOUT 20 LABELS "json;mantidslang")

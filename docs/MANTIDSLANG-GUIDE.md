@@ -122,6 +122,45 @@ added to this context: fetch application data over REST. Set software
 name/description explicitly if a new app displays them; setting a version alone
 does not populate every metadata field.
 
+### Dynamic JSON keys and indices
+
+Use another context value inside brackets to select an object member:
+
+```json
+{
+  "computerdescription": {"192.0.2.1": "Office PC", "192.0.2.2": "Server"},
+  "computerip": "192.0.2.1"
+}
+```
+
+```html
+{{#print_htmlescaped[$computerdescription[$computerip]]!}}
+```
+
+This prints `Office PC`. The selector is resolved against the current JSON
+context. Its string value is used as a literal object key, so dots in an IP
+address do not become path separators. Nested selector paths such as
+`$computerdescription[$computer.ip]` work as well.
+
+The same syntax works in output commands, `foreach` collection paths and
+condition operands. Inside a loop, selectors can refer to the loop variable:
+
+```html
+{{#foreach [$computers as computer]}}
+    {{#print_htmlescaped[$computerdescription[$computer.ip]]!}}
+{{/foreach}}
+```
+
+Selectors can themselves contain dynamic access, as in
+`$computerdescription[$addresses[$selection]]`. Further access can follow a
+selection: `$details[$computerip].name`. A nonnegative JSON integer selects an
+array element, for example `$computers[$index].ip`; strings are object keys and
+are not converted to array indices. Missing values, incompatible types,
+out-of-range indices, malformed paths and selector nesting beyond 64 levels
+resolve as missing. Output commands retain their usual behavior: `print_raw`
+and `print_htmlescaped` print nothing for missing values; `print_json` prints
+`null`.
+
 ### Iteration
 
 ```html
