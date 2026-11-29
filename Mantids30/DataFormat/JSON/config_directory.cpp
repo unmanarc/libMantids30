@@ -23,12 +23,13 @@
 
 namespace Mantids30::DataFormat::JSON {
 #ifdef __linux__
-namespace {
+namespace Detail::ConfigDirectory
+{
 /** @brief Build an ordered filename with an escaped identity, preventing path traversal.
  * @param index Zero-based position in the collection.
  * @param definition Object whose id or name labels the file.
  */
-std::string configFilename(size_t index, const boost::json::object &definition)
+static std::string configFilename(size_t index, const boost::json::object &definition)
 {
     std::ostringstream name;
     name << std::setw(8) << std::setfill('0') << index << '-';
@@ -61,23 +62,23 @@ std::string configFilename(size_t index, const boost::json::object &definition)
     return name.str().substr(0, 240) + ".json";
 }
 
-} // namespace
+} // namespace Detail::ConfigDirectory
 #endif
 
 boost::json::array readConfigDirectory(const std::string &path)
 {
-    namespace fs = std::filesystem;
+    using namespace std::filesystem;
     boost::json::array result;
-    if (!fs::exists(path))
+    if (!exists(path))
     {
         return result;
     }
-    std::vector<fs::path> files;
-    for (const auto &entry : fs::directory_iterator(path))
+    std::vector<std::filesystem::path> files;
+    for (const auto &entry : directory_iterator(path))
     {
         if (entry.path().extension() == ".json")
         {
-            if (!fs::is_regular_file(entry.symlink_status()))
+            if (!is_regular_file(entry.symlink_status()))
             {
                 throw std::runtime_error("Expected a regular JSON file: " + entry.path().string());
             }
@@ -106,8 +107,8 @@ boost::json::array readConfigDirectory(const std::string &path)
 void writeConfigDirectory(const std::string &path, const boost::json::array &definitions)
 {
 #ifdef __linux__
-    namespace fs = std::filesystem;
-    fs::path target = fs::path(path).lexically_normal();
+    using namespace std::filesystem;
+    std::filesystem::path target = std::filesystem::path(path).lexically_normal();
     // Accept conventional directory paths with a trailing slash.
     if (target.filename().empty())
     {
@@ -117,7 +118,7 @@ void writeConfigDirectory(const std::string &path, const boost::json::array &def
     {
         throw std::invalid_argument("Expected a collection directory name");
     }
-    if (fs::exists(target) && !fs::is_directory(fs::symlink_status(target)))
+    if (exists(target) && !is_directory(symlink_status(target)))
     {
         throw std::runtime_error("Expected a configuration directory: " + path);
     }
@@ -129,14 +130,14 @@ void writeConfigDirectory(const std::string &path, const boost::json::array &def
     try
     {
         // Preserve unrelated notes and disabled definitions during GUI saves.
-        if (fs::exists(target))
+        if (exists(target))
         {
-            for (const auto &entry : fs::directory_iterator(target))
+            for (const auto &entry : directory_iterator(target))
             {
                 if (entry.path().extension() != ".json")
                 {
-                    fs::copy(entry.path(), fs::path(temporary) / entry.path().filename(),
-                             fs::copy_options::recursive | fs::copy_options::copy_symlinks);
+                    copy(entry.path(), std::filesystem::path(temporary) / entry.path().filename(),
+                             copy_options::recursive | copy_options::copy_symlinks);
                 }
             }
         }
@@ -147,7 +148,7 @@ void writeConfigDirectory(const std::string &path, const boost::json::array &def
             {
                 throw std::invalid_argument("Each configuration entry must be an object");
             }
-            const auto file = fs::path(temporary) / configFilename(index, definition.as_object());
+            const auto file = std::filesystem::path(temporary) / Detail::ConfigDirectory::configFilename(index, definition.as_object());
             const auto document = toStyledString(definition);
             const int descriptor = open(file.c_str(), O_WRONLY | O_CREAT | O_EXCL, 0600);
             if (descriptor < 0)
@@ -183,7 +184,7 @@ void writeConfigDirectory(const std::string &path, const boost::json::array &def
                 throw std::system_error(failure, std::generic_category(), "Cannot save configuration entry");
             }
         }
-        if (fs::exists(target))
+        if (exists(target))
         {
             if (syscall(SYS_renameat2, AT_FDCWD, temporary.c_str(), AT_FDCWD, target.c_str(), RENAME_EXCHANGE) != 0)
             {
@@ -192,18 +193,18 @@ void writeConfigDirectory(const std::string &path, const boost::json::array &def
         }
         else
         {
-            fs::rename(temporary, target);
+            rename(temporary, target);
         }
     }
     catch (...)
     {
         std::error_code ignored;
-        fs::remove_all(temporary, ignored);
+        remove_all(temporary, ignored);
         throw;
     }
     // Publication succeeded: cleanup must never report the committed update as failed.
     std::error_code ignored;
-    fs::remove_all(temporary, ignored);
+    remove_all(temporary, ignored);
 #else
     // Never fall back to a non-atomic replacement on unsupported platforms.
     (void)path;

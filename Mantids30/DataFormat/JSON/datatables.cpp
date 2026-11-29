@@ -4,17 +4,6 @@
 
 using namespace Mantids30;
 
-static std::string_view getColumnNameFromColumnPos(const boost::json::value &dataTablesFilters, const uint32_t &pos)
-{
-    const boost::json::array &columns = Mantids30::DataFormat::JSON::ASARRAY_OR_EMPTY(dataTablesFilters, "columns");
-
-    if (pos >= columns.size())
-    {
-        return "";
-    }
-
-    return Mantids30::DataFormat::JSON::ASSTRING_D(Mantids30::DataFormat::JSON::MEMBER_OR_NULL(columns[pos], "data"), "");
-}
 
 std::string Mantids30::DataFormat::JSON::DataTables::getOrderByStatement(const boost::json::value &dataTablesFilters)
 {
@@ -38,4 +27,16 @@ std::string Mantids30::DataFormat::JSON::DataTables::getOrderByStatement(const b
     }
 
     return orderByStatement;
+}
+
+std::string_view DataFormat::JSON::DataTables::getColumnNameFromColumnPos(const boost::json::value &dataTablesFilters, const uint32_t &pos)
+{
+    const boost::json::array &columns = Mantids30::DataFormat::JSON::ASARRAY_OR_EMPTY(dataTablesFilters, "columns");
+
+    if (pos >= columns.size())
+    {
+        return "";
+    }
+
+    return Mantids30::DataFormat::JSON::ASSTRING_D(Mantids30::DataFormat::JSON::MEMBER_OR_NULL(columns[pos], "data"), "");
 }

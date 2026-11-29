@@ -4,14 +4,15 @@
 
 using namespace Mantids30::DataFormat::JSON;
 
-namespace {
+namespace Mantids30::DataFormat::JSON::Detail::StyledSerialization
+{
 /**
  * @brief Append the legacy indented JSON representation recursively to a string.
  * @param output Destination string to append formatted JSON to.
  * @param value Value to serialize.
  * @param depth Current object/array nesting level used for indentation.
  */
-void appendStyled(std::string &output, const boost::json::value &value, unsigned depth)
+static void appendStyled(std::string &output, const boost::json::value &value, unsigned depth)
 {
     const auto indent = [&](unsigned level) { output.append(static_cast<std::string::size_type>(level) * 3, ' '); };
     const auto *object = value.if_object();
@@ -59,7 +60,9 @@ void appendStyled(std::string &output, const boost::json::value &value, unsigned
     }
 }
 
-} // namespace
+} // namespace Mantids30::DataFormat::JSON::Detail::StyledSerialization
+
+using namespace Mantids30::DataFormat::JSON::Detail::StyledSerialization;
 
 std::string Mantids30::DataFormat::JSON::toStyledString(const boost::json::value &value)
 {
