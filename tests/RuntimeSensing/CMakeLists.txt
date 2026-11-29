@@ -1,0 +1,4 @@
+add_executable(runtime_resource_sensing_test resource_sensing_test.cpp)
+target_link_libraries(runtime_resource_sensing_test PRIVATE Mantids30_Runtime_Sensing)
+add_test(NAME runtime_resource_sensing COMMAND runtime_resource_sensing_test)
+set_tests_properties(runtime_resource_sensing PROPERTIES TIMEOUT 15 LABELS "runtime;sensing;resources")
