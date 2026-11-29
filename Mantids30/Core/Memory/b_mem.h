@@ -7,9 +7,11 @@ namespace Mantids30::Core::Memory::Containers {
 class B_MEM : public B_Base
 {
 public:
-    B_MEM(const void *buf = nullptr, const uint32_t &len = 0);
+    /** @brief Reference caller-owned memory without copying; len is its size in bytes. */
+    B_MEM(const void *buf = nullptr, const size_t &len = 0);
     ~B_MEM() override;
-    void reference(const void *buf, const uint32_t &len);
+    /** @brief Replace the non-owning view; the caller must keep buf alive for len bytes. */
+    void reference(const void *buf, const size_t &len);
 
     /**
     * @brief Searches for the first occurrence of a character within a specified range and offset.

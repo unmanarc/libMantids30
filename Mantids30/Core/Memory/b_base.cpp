@@ -3,14 +3,55 @@
 
 #include <Mantids30/Core/Helpers/safeint.h>
 
+#include <boost/endian/buffers.hpp>
+
 #include <cstring>
 #include <cerrno>
 #include <limits>
 #include <memory>
 #include <optional>
-#include <stdexcept>
 
 using namespace Mantids30::Core::Memory::Containers;
+
+namespace Mantids30::Core::Memory::Containers::Detail::BinaryReads
+{
+/** @brief Decode and consume a complete endian field through the existing container operations. */
+template<typename Buffer> static std::optional<typename Buffer::value_type> readAndDisplaceNumber(B_Base &input)
+{
+    Buffer value{};
+    if (input.copyOut(value.data(), sizeof(value)) != sizeof(value))
+    {
+        return std::nullopt;
+    }
+    if (input.displace(sizeof(value)) != sizeof(value))
+    {
+        return std::nullopt;
+    }
+    return value.value();
+}
+} // namespace Mantids30::Core::Memory::Containers::Detail::BinaryReads
+
+using namespace Mantids30::Core::Memory::Containers::Detail::BinaryReads;
+
+std::optional<uint8_t> B_Base::readAndDisplaceByte()
+{
+    return readAndDisplaceNumber<boost::endian::big_uint8_buf_t>(*this);
+}
+
+std::optional<uint16_t> B_Base::readAndDisplaceBigEndian16()
+{
+    return readAndDisplaceNumber<boost::endian::big_uint16_buf_t>(*this);
+}
+
+std::optional<uint32_t> B_Base::readAndDisplaceBigEndian32()
+{
+    return readAndDisplaceNumber<boost::endian::big_uint32_buf_t>(*this);
+}
+
+std::optional<uint16_t> B_Base::readAndDisplaceLittleEndian16()
+{
+    return readAndDisplaceNumber<boost::endian::little_uint16_buf_t>(*this);
+}
 
 B_Base::B_Base()
 {
@@ -379,37 +420,24 @@ std::optional<size_t> B_Base::appendTo(StreamableObject &out, const size_t &byte
 
 std::optional<size_t> B_Base::copyOut(void *buf, size_t bytes, const size_t &offset)
 {
-    size_t currentSize = size();
-
-    if (bytes == std::numeric_limits<size_t>::max())
-    {
-        if (offset > currentSize)
-        {
-            return std::nullopt; // out of bounds.
-        }
-
-        bytes = currentSize - offset; // whole container bytes copied.
-    }
-
-    // Offset:bytes will overflow...
-    if (CHECK_UINT_OVERFLOW_SUM(offset, bytes))
+    const auto currentSize = size();
+    if (offset > currentSize)
     {
         return std::nullopt;
     }
-
-    // No bytes to copy:
-    if (!bytes)
+    if (bytes == std::numeric_limits<size_t>::max())
+    {
+        bytes = currentSize - offset;
+    }
+    // Validate before copying, including zero-length ranges and null destinations.
+    if (bytes > currentSize - offset || (!buf && bytes != 0))
+    {
+        return std::nullopt;
+    }
+    if (bytes == 0)
     {
         return 0;
     }
-
-    // out of bounds (fail to copy):
-    if (offset + bytes > currentSize)
-    {
-        return std::nullopt;
-    }
-
-    ////////////////////////////////////
     return copyToBuffer2(buf, bytes, offset);
 }
 
@@ -429,116 +457,49 @@ std::vector<char> B_Base::copyToBuffer()
 
 std::optional<size_t> B_Base::copyToString(std::string &outStr, size_t bytes, const size_t &roOffset)
 {
-    size_t currentSize = size();
-
-    size_t offset = roOffset;
-    if (bytes == std::numeric_limits<size_t>::max())
-    {
-        if (offset > currentSize)
-        {
-            return std::nullopt; // out of bounds
-        }
-
-        bytes = currentSize - offset; // whole container bytes copied.
-    }
-
-    // Offset:bytes will overflow...
-    if (CHECK_UINT_OVERFLOW_SUM(offset, bytes))
+    const auto currentSize = size();
+    if (roOffset > currentSize)
     {
         return std::nullopt;
     }
-
-    // No bytes to copy:
-    if (!bytes)
+    if (bytes == std::numeric_limits<size_t>::max())
+    {
+        bytes = currentSize - roOffset;
+    }
+    if (bytes > currentSize - roOffset)
+    {
+        return std::nullopt;
+    }
+    if (bytes == 0)
     {
         return 0;
     }
 
-    // out of bounds (fail to copy):
-    if (offset + bytes > currentSize)
-    {
-        return std::nullopt;
-    }
-
+    size_t offset = roOffset;
     char outmem[8192];
-    ////////////////////////////////////
-    while (bytes)
+    while (bytes != 0)
     {
-        size_t copyBytes = std::min(bytes, static_cast<size_t>(8192));
-        bytes -= copyBytes;
-
-        std::optional<size_t> outBytes = copyOut(outmem, copyBytes, offset);
-
-        if (outBytes != std::nullopt)
+        const auto count = std::min(bytes, sizeof(outmem));
+        // A failed or partial copy must not be reported as a successful string conversion.
+        if (copyOut(outmem, count, offset) != count)
         {
-            outStr.append(outmem, outBytes.value());
+            return std::nullopt;
         }
-        else
-        {
-            return outStr.size();
-        }
-
-        offset += copyBytes;
+        outStr.append(outmem, count);
+        offset += count;
+        bytes -= count;
     }
-
     return outStr.size();
 }
 
-std::optional<std::string> B_Base::toString(size_t bytes, const size_t &roOffset)
+std::optional<std::string> B_Base::toString(size_t bytes, const size_t &offset)
 {
-    std::string r;
-
-    size_t currentSize = size();
-    size_t offset = roOffset;
-
-    if (bytes == std::numeric_limits<size_t>::max())
+    std::string result;
+    if (!copyToString(result, bytes, offset))
     {
-        if (offset > currentSize)
-        {
-            return std::nullopt; // negative bytes copied.
-        }
-        bytes = currentSize - offset; // whole container bytes copied.
+        return std::nullopt;
     }
-
-    // Offset:bytes will overflow...
-    if (CHECK_UINT_OVERFLOW_SUM(offset, bytes))
-    {
-        return std::nullopt; // negative bytes copied.
-    }
-
-    // No bytes to copy:
-    if (!bytes)
-    {
-        return r;
-    }
-
-    // out of bounds (fail to copy):
-    if (offset + bytes > currentSize)
-    {
-        return std::nullopt; // negative bytes copied.
-    }
-
-    char outmem[8192];
-    ////////////////////////////////////
-    while (bytes)
-    {
-        size_t copyBytes = std::min(bytes, static_cast<size_t>(8192));
-        bytes -= copyBytes;
-        std::optional<size_t> outBytes = copyOut(outmem, copyBytes, offset);
-
-        if (outBytes != std::nullopt)
-        {
-            r.append(outmem, outBytes.value());
-        }
-        else
-        {
-            return r;
-        }
-
-        offset += copyBytes;
-    }
-
-    return r;
+    return result;
 }
 
 std::optional<uint64_t> B_Base::toUInt64(int base, const size_t &bytes, const size_t &offset)
@@ -695,14 +656,15 @@ size_t B_Base::getSizeLeft()
     return m_maxSize - size();
 }
 
-void B_Base::reduceMaxSizeBy(const size_t &value)
+bool B_Base::reduceMaxSizeBy(const size_t &value)
 {
     if (value > getMaxSize())
     {
-        throw std::runtime_error("Don't reduce the max size with a value greater than the current max.");
+        return false;
     }
 
     setMaxSize(getMaxSize() - value);
+    return true;
 }
 
 bool B_Base::streamTo(Mantids30::Core::Memory::Streams::StreamableObject *out)

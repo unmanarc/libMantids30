@@ -383,7 +383,10 @@ std::optional<size_t> SubParser::parseDirect(const void *buf, size_t count)
     // All the unparsed buffer was consumed by parsed buffer to the next parser...
     size_t curBufSize = m_unparsedBuffer.size();
     m_unparsedBuffer.clear(); // Reset the container data for the next element.
-    m_unparsedBuffer.reduceMaxSizeBy(curBufSize);
+    if (!m_unparsedBuffer.reduceMaxSizeBy(curBufSize))
+    {
+        return std::nullopt;
+    }
 
     return bytesToDisplace;
 }

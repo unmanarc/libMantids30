@@ -143,30 +143,44 @@ public:
     */
     std::optional<size_t> appendTo(StreamableObject &out, const size_t &bytes = std::numeric_limits<size_t>::max(), const size_t &offset = 0);
     /**
-     * @brief Copy append to another binary container.
-     * @param bc destination binary container
-     * @param bytes size of data in bytes to be copied
-     * @param offset starting point (offset) in bytes, default: 0 (start)
-     * @return number of bytes copied (in bytes) or std::nullopt if the operation was not successful.
+     * @brief Copy an exact byte range to caller-owned memory.
+     * @param buf Destination with capacity for bytes; may be null only for an empty range.
+     * @param bytes Number of bytes to copy; size_t maximum selects all remaining bytes.
+     * @param offset Starting position; must not exceed the container size, even for an empty range.
+     * @return Number of bytes copied, or nullopt on an invalid range or copy failure.
      */
     std::optional<size_t> copyOut(void *buf, size_t bytes, const size_t &offset = 0);
+
+    /**
+     * @brief Read and consume one unsigned byte from the start of the container.
+     * @return The byte, including zero, or nullopt if the copy or displacement fails.
+     * @note Incomplete fields are not consumed. Use B_Ref to preserve the source container.
+     */
+    [[nodiscard]] std::optional<uint8_t> readAndDisplaceByte();
+    /** @brief Read and consume an unaligned big-endian uint16_t; return nullopt on failure. */
+    [[nodiscard]] std::optional<uint16_t> readAndDisplaceBigEndian16();
+    /** @brief Read and consume an unaligned big-endian uint32_t; return nullopt on failure. */
+    [[nodiscard]] std::optional<uint32_t> readAndDisplaceBigEndian32();
+    /** @brief Read and consume an unaligned little-endian uint16_t; return nullopt on failure. */
+    [[nodiscard]] std::optional<uint16_t> readAndDisplaceLittleEndian16();
     /**
      * @brief Copy the contents of this container into a new std::unique_ptr<char[]>.
      * @return A std::unique_ptr<char[]> containing a copy of the container's data.
      */
     std::vector<char> copyToBuffer();
     /**
-     * @brief Copy the container to an std::string
-     * @param bytes bytes to copy (std::numeric_limits<size_t>::max(): all bytes)
-     * @param offset offset displacement
-     * @return bytes copied or std::numeric_limits<size_t>::max() if error.
+     * @brief Append a container range to a string, reporting invalid ranges and copy failures.
+     * @param str Destination string; completed blocks remain appended if a later block fails.
+     * @param bytes Bytes to copy; size_t maximum selects all remaining bytes.
+     * @param offset Starting position, including for empty ranges.
+     * @return Zero for an empty range, the final string size otherwise, or nullopt on failure.
      */
     std::optional<size_t> copyToString(std::string &str, size_t bytes = std::numeric_limits<size_t>::max(), const size_t &offset = 0);
     /**
      * @brief toString create string with the data contained here.
      * @param bytes bytes to copy (std::numeric_limits<size_t>::max(): all bytes)
      * @param offset offset displacement
-     * @return string containing the data.
+     * @return The complete requested range, or nullopt on an invalid range or copy failure.
      */
     std::optional<std::string> toString(size_t bytes = std::numeric_limits<size_t>::max(), const size_t &offset = 0);
 
@@ -278,8 +292,9 @@ public:
     /**
      * @brief reduceMaxSizeBy Reduce the maximum size by value
      * @param value value to reduce
+     * @return False if value exceeds the current maximum, leaving it unchanged.
      */
-    void reduceMaxSizeBy(const size_t &value);
+    [[nodiscard]] bool reduceMaxSizeBy(const size_t &value);
 
     ////////////////////////////////////////////////////////////////////////////////////////////////////////////////
     // Streamable

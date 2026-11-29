@@ -4,7 +4,7 @@
 
 using namespace Mantids30::Core::Memory::Containers;
 
-B_MEM::B_MEM(const void *buf, const uint32_t &len)
+B_MEM::B_MEM(const void *buf, const size_t &len)
 {
     m_storageMethod = StorageMethod::MEM;
     m_readOnly = true;
@@ -21,7 +21,7 @@ B_MEM::~B_MEM()
     B_MEM::clear2();
 }
 
-void B_MEM::reference(const void *buf, const uint32_t &len)
+void B_MEM::reference(const void *buf, const size_t &len)
 {
     clear();
     linearMem = (static_cast<const char *>(buf));
