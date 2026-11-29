@@ -73,3 +73,16 @@ Build with `MANTIDS30_BUILD_TESTS=ON` and run
 `ctest --test-dir <build-directory> -R core_helpers_resource_monitor --output-on-failure`
 to exercise CPU load, touched memory, threads, open files, I/O, sampling history,
 concurrent calls, and locale-independent Linux parsing.
+
+## Blocking commands with standard input (POSIX)
+
+`AppExec::execWithInput(path, arguments, input)` executes without a shell and
+returns `ExecutionResult`. Arguments contain the complete argv, including argv[0];
+an empty vector uses the executable path. Names without a slash use PATH lookup.
+Standard input accepts exact binary bytes through a private temporary file,
+avoiding pipe deadlocks and SIGPIPE if the child closes input early. Standard
+output, standard error and the environment are inherited. The call blocks until
+the direct child terminates. Check both `status == AppExec::Status::SUCCESS` and
+`exitCode == 0`; signal termination is represented as 128 plus the signal number.
+The result's output string is empty. Embedded NULs in paths or arguments are
+rejected. This API is unavailable on Windows.

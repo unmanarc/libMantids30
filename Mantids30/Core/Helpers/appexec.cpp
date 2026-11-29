@@ -1,5 +1,7 @@
 #include "appexec.h"
+#include <algorithm>
 #include <climits>
+#include <memory>
 #include <map>
 #include <system_error>
 
@@ -167,6 +169,81 @@ Mantids30::Core::Helpers::AppExec::ExecutionResult Mantids30::Core::Helpers::App
 // cpp
 
 #ifndef _WIN32
+
+Mantids30::Core::Helpers::AppExec::ExecutionResult Mantids30::Core::Helpers::AppExec::execWithInput(const std::string &path, std::vector<std::string> arguments, const std::string &input)
+{
+    if (path.empty() || path.find('\0') != std::string::npos ||
+        std::any_of(arguments.begin(), arguments.end(), [](const auto &argument) {
+            return argument.find('\0') != std::string::npos;
+        }))
+    {
+        return {"", -1, Status::INVALID_ARGUMENTS};
+    }
+    if (arguments.empty())
+    {
+        arguments.push_back(path);
+    }
+    // Build argv before opening descriptors so allocation failures cannot leak them.
+    std::vector<char *> argv;
+    argv.reserve(arguments.size() + 1);
+    for (auto &argument : arguments)
+    {
+        argv.push_back(argument.data());
+    }
+    argv.push_back(nullptr);
+
+    // An anonymous private file avoids pipe deadlocks and SIGPIPE when the child closes stdin.
+    const auto closeFile = [](FILE *file) { std::fclose(file); };
+    std::unique_ptr<FILE, decltype(closeFile)> source(std::tmpfile(), closeFile);
+    if (!source || std::fwrite(input.data(), 1, input.size(), source.get()) != input.size() ||
+        std::fflush(source.get()) != 0 || std::fseek(source.get(), 0, SEEK_SET) != 0)
+    {
+        return {"", -1, Status::INPUT_PREPARATION_FAILED};
+    }
+    const int descriptor = fileno(source.get());
+    // Reserve a descriptor above stderr so CLOEXEC cannot accidentally close stdin.
+    const int childInput = fcntl(descriptor, F_DUPFD_CLOEXEC, 3);
+    if (childInput == -1)
+    {
+        return {"", -1, Status::INPUT_PREPARATION_FAILED};
+    }
+    if (fcntl(descriptor, F_SETFD, FD_CLOEXEC) == -1)
+    {
+        close(childInput);
+        return {"", -1, Status::INPUT_PREPARATION_FAILED};
+    }
+    posix_spawn_file_actions_t fileActions;
+    if (posix_spawn_file_actions_init(&fileActions) != 0)
+    {
+        close(childInput);
+        return {"", -1, Status::PROCESS_CREATION_FAILED};
+    }
+    int error = posix_spawn_file_actions_adddup2(&fileActions, childInput, STDIN_FILENO);
+    pid_t child = -1;
+    if (error == 0)
+    {
+        error = posix_spawnp(&child, path.c_str(), &fileActions, nullptr, argv.data(), environ);
+    }
+    posix_spawn_file_actions_destroy(&fileActions);
+    close(childInput);
+    if (error != 0)
+    {
+        return {"", -1, Status::PROCESS_CREATION_FAILED};
+    }
+    int status = 0;
+    pid_t waited;
+    do
+    {
+        waited = waitpid(child, &status, 0);
+    }
+    while (waited == -1 && errno == EINTR);
+    if (waited != child)
+    {
+        return {"", -1, Status::WAIT_FOR_PROCESS_FAILED};
+    }
+    const int exitCode = WIFEXITED(status) ? WEXITSTATUS(status) : 128 + WTERMSIG(status);
+    return {"", exitCode, Status::SUCCESS};
+}
 
 Mantids30::Core::Helpers::AppSpawn::AppSpawn() = default;
 

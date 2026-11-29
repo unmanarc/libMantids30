@@ -36,7 +36,9 @@ public:
         HANDLE_INFORMATION_SETTING_FAILED = 2, ///< Failed to configure handle information.
         WAIT_FOR_PROCESS_FAILED = 3,           ///< Failed to wait for the process.
         UNKNOWN_ERROR = 4,                     ///< An unclassified execution error occurred.
-        PROCESS_CREATION_FAILED = 5            ///< Failed to create the process.
+        PROCESS_CREATION_FAILED = 5,           ///< Failed to create the process.
+        INPUT_PREPARATION_FAILED = 6,          ///< Failed to prepare private standard input.
+        INVALID_ARGUMENTS = 7                 ///< Invalid executable or NUL-containing argument.
     };
 
     /**
@@ -89,6 +91,21 @@ public:
      * @return Captured output, command exit code, and execution status.
      */
     static ExecutionResult blexec(const ExecutionArgs &cmd);
+
+#ifndef _WIN32
+    /**
+     * @brief Execute a POSIX command directly with private, file-backed standard input.
+     * @param path Executable path or name; names without a slash use PATH lookup.
+     * @param arguments Complete argv including argv[0]; an empty vector uses path as argv[0].
+     * @param input Exact stdin bytes, including any embedded NUL characters.
+     * @return Infrastructure status and child exit code; output is empty because stdout
+     *         and stderr are inherited. Signal termination returns 128 plus the signal number.
+     * @note No shell is used. Environment is inherited. Blocks until the direct child
+     *       terminates. A child may close stdin early without causing SIGPIPE or a pipe deadlock.
+     *       Empty paths and NUL-containing paths or arguments yield INVALID_ARGUMENTS.
+     */
+    static ExecutionResult execWithInput(const std::string &path, std::vector<std::string> arguments, const std::string &input);
+#endif
 };
 
 #ifndef _WIN32
