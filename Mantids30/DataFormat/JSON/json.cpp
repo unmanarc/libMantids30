@@ -4,6 +4,71 @@
 
 using namespace Mantids30::DataFormat::JSON;
 
+namespace {
+/**
+ * @brief Append the legacy indented JSON representation recursively to a string.
+ * @param output Destination string to append formatted JSON to.
+ * @param value Value to serialize.
+ * @param depth Current object/array nesting level used for indentation.
+ */
+void appendStyled(std::string &output, const boost::json::value &value, unsigned depth)
+{
+    const auto indent = [&](unsigned level) { output.append(static_cast<std::string::size_type>(level) * 3, ' '); };
+    const auto *object = value.if_object();
+    if (object && !object->empty())
+    {
+        output += "{\n";
+        bool first = true;
+        for (const auto &member : *object)
+        {
+            if (!first)
+            {
+                output += ",\n";
+            }
+            first = false;
+            indent(depth + 1);
+            output += boost::json::serialize(boost::json::value(member.key()));
+            output += " : ";
+            appendStyled(output, member.value(), depth + 1);
+        }
+        output += '\n';
+        indent(depth);
+        output += '}';
+    }
+    else if (value.is_array() && !value.as_array().empty())
+    {
+        output += "[\n";
+        bool first = true;
+        for (const auto &element : value.as_array())
+        {
+            if (!first)
+            {
+                output += ",\n";
+            }
+            first = false;
+            indent(depth + 1);
+            appendStyled(output, element, depth + 1);
+        }
+        output += '\n';
+        indent(depth);
+        output += ']';
+    }
+    else
+    {
+        output += Mantids30::DataFormat::JSON::toString(value);
+    }
+}
+
+} // namespace
+
+std::string Mantids30::DataFormat::JSON::toStyledString(const boost::json::value &value)
+{
+    std::string output;
+    appendStyled(output, value, 0);
+    output += '\n';
+    return output;
+}
+
 std::string Mantids30::DataFormat::JSON::toString(const boost::json::value &value)
 {
     return boost::json::serialize(value);

@@ -28,6 +28,13 @@ std::map<std::string, std::string> toMap(const boost::json::value &jValue);
 std::string toString(const boost::json::value &value);
 
 /**
+ * @brief Serialize JSON using three-space indentation and a trailing newline.
+ * @param value Value to serialize; object insertion order is preserved.
+ * @return Indented JSON, with compact empty containers and escaped keys and strings.
+ */
+std::string toStyledString(const boost::json::value &value);
+
+/**
  * Converts a JSON array to a list of strings.
  *
  * @param value The JSON array to convert.

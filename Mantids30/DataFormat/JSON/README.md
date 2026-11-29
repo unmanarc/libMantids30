@@ -156,3 +156,21 @@ the call. Each result owns its values. A template may be shared between threads;
 each caller supplies its own match results. An optional second argument selects
 the result's Boost.JSON storage resource; concurrent callers must use a
 thread-safe resource or separate resources. There is no shared mutable cache.
+
+### Indented serialization and configuration collections
+
+`toStyledString(value)` preserves insertion order, uses three-space indentation,
+keeps empty containers compact and appends a newline. `toString(value)` remains
+compact.
+
+Include `<Mantids30/DataFormat/JSON/config_directory.h>` for
+`readConfigDirectory(path)` and `writeConfigDirectory(path, definitions)`.
+Collections contain one JSON object per immediate regular `.json` file, read in
+filename order. A missing directory is empty; malformed documents and nonregular
+JSON entries are rejected. Publication creates private files (0600), escapes
+identity labels, preserves unrelated entries and atomically replaces the entire
+collection. The writer requires Linux and, for existing directories,
+`renameat2(RENAME_EXCHANGE)` support. Other platforms report operation-not-supported
+rather than using a non-atomic fallback. Callers must synchronize concurrent
+reads and writes when they require a coherent snapshot. Atomic publication does
+not imply power-loss durability; cleanup after publication is best effort.
