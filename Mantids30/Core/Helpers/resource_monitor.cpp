@@ -27,17 +27,18 @@
 
 using Mantids30::Core::Helpers::ResourceMonitor;
 
-namespace {
+namespace Mantids30::Core::Helpers::Detail::ResourceSampling
+{
 
 /** @brief Calculates a bounded percentage from a positive capacity. */
-double percentage(double used, double total)
+static double percentage(double used, double total)
 {
     return std::clamp(100.0 * used / total, 0.0, 100.0);
 }
 
 #ifdef _WIN32
 /** @brief Converts a Windows FILETIME to an unsigned count of 100 ns units. */
-uint64_t fileTimeValue(const FILETIME &value)
+static uint64_t fileTimeValue(const FILETIME &value)
 {
     return (static_cast<uint64_t>(value.dwHighDateTime) << 32) | value.dwLowDateTime;
 }
@@ -45,7 +46,7 @@ uint64_t fileTimeValue(const FILETIME &value)
 using Counters = std::unordered_map<std::string, uint64_t>;
 
 /** @brief Reads numeric procfs key/value fields, converting kB values to bytes. */
-Counters readCounters(const char *path)
+static Counters readCounters(const char *path)
 {
     std::ifstream input(path);
     Counters counters;
@@ -79,7 +80,7 @@ Counters readCounters(const char *path)
 }
 
 /** @brief Retrieves a procfs counter without treating a missing field as zero. */
-std::optional<uint64_t> counter(const Counters &counters, const char *name)
+static std::optional<uint64_t> counter(const Counters &counters, const char *name)
 {
     const auto found = counters.find(name);
     if (found == counters.end())
@@ -90,7 +91,7 @@ std::optional<uint64_t> counter(const Counters &counters, const char *name)
 }
 
 /** @brief Counts open descriptors, excluding the descriptor used for enumeration. */
-std::optional<uint64_t> descriptorCount()
+static std::optional<uint64_t> descriptorCount()
 {
     DIR *directory = opendir("/proc/self/fd");
     if (!directory)
@@ -117,7 +118,7 @@ std::optional<uint64_t> descriptorCount()
 }
 
 /** @brief Reads process start time, tolerating spaces and parentheses in comm. */
-std::optional<double> processStartSeconds()
+static std::optional<double> processStartSeconds()
 {
     std::ifstream input("/proc/self/stat");
     std::string line;
@@ -151,7 +152,9 @@ std::optional<double> processStartSeconds()
 }
 #endif
 
-} // namespace
+} // namespace Mantids30::Core::Helpers::Detail::ResourceSampling
+
+using namespace Mantids30::Core::Helpers::Detail::ResourceSampling;
 
 ResourceMonitor::Snapshot ResourceMonitor::sample()
 {

@@ -6,7 +6,7 @@
 
 using namespace Mantids30::Runtime;
 using Clock = std::chrono::steady_clock;
-namespace JSON = Mantids30::DataFormat::JSON;
+using namespace Mantids30::DataFormat::JSON;
 
 ExecPool::Error ExecPool::exchange(App &app, const std::shared_ptr<State> &state, boost::json::value &output)
 {
@@ -19,11 +19,11 @@ ExecPool::Error ExecPool::exchange(App &app, const std::shared_ptr<State> &state
         {
             return Error::INVALID_INPUT;
         }
-        JSON::setMember(input, m_config.idField, id);
+        setMember(input, m_config.idField, id);
     }
     // Enforce the byte limit on serialized JSON before adding the wire delimiter.
     // Input validation failures leave the process protocol untouched.
-    auto line = JSON::toString(input);
+    auto line = toString(input);
     if (line.size() > m_config.maxLineBytes)
     {
         return Error::INPUT_TOO_LONG;
@@ -110,7 +110,7 @@ ExecPool::Error ExecPool::exchange(App &app, const std::shared_ptr<State> &state
                 {
                     return Error::DESYNCHRONIZED;
                 }
-                if (!JSON::parse(std::string_view(response.data(), newline + 1), output))
+                if (!parse(std::string_view(response.data(), newline + 1), output))
                 {
                     return Error::INVALID_JSON;
                 }
@@ -118,7 +118,7 @@ ExecPool::Error ExecPool::exchange(App &app, const std::shared_ptr<State> &state
                 // another exchange, so it invalidates this process generation.
                 if (!m_config.idField.empty())
                 {
-                    if (JSON::ASUINT64(output, m_config.idField, id + 1) != id)
+                    if (ASUINT64(output, m_config.idField, id + 1) != id)
                     {
                         return Error::DESYNCHRONIZED;
                     }

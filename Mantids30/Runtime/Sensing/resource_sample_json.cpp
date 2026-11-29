@@ -3,10 +3,11 @@
 
 using Mantids30::Core::Helpers::ResourceMonitor;
 
-namespace {
+namespace Mantids30::Runtime::Sensing::Detail::ResourceSerialization
+{
 /** @brief Preserve optional OS counters instead of representing missing data as zero. */
 template<typename T>
-boost::json::value nullable(const std::optional<T> &value)
+static boost::json::value nullable(const std::optional<T> &value)
 {
     if (value)
     {
@@ -16,7 +17,7 @@ boost::json::value nullable(const std::optional<T> &value)
 }
 
 /** @brief Calculate rates only across valid, non-regressing counters and positive time. */
-boost::json::value rate(const std::optional<uint64_t> &current, const std::optional<uint64_t> &previous, double elapsed)
+static boost::json::value rate(const std::optional<uint64_t> &current, const std::optional<uint64_t> &previous, double elapsed)
 {
     if (!current || !previous || *current < *previous || elapsed <= 0.0)
     {
@@ -24,7 +25,9 @@ boost::json::value rate(const std::optional<uint64_t> &current, const std::optio
     }
     return static_cast<double>(*current - *previous) / elapsed;
 }
-} // namespace
+} // namespace Mantids30::Runtime::Sensing::Detail::ResourceSerialization
+
+using namespace Mantids30::Runtime::Sensing::Detail::ResourceSerialization;
 
 boost::json::object Mantids30::Runtime::Sensing::resourceSampleJSON(const ResourceMonitor::Snapshot &current, const ResourceMonitor::Snapshot *previous, int64_t timestamp)
 {
