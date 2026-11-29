@@ -11,7 +11,6 @@
 
 using namespace Mantids30::Server::WebRESTFul;
 
-using PTree = boost::property_tree::ptree;
 
 std::string ResourcesFilter::normalizeIdentifier(std::string value)
 {
@@ -41,7 +40,7 @@ ResourcesFilter::ProcessingMode ResourcesFilter::parseProcessingMode(const std::
     return ProcessingMode::RAW;
 }
 
-uint16_t ResourcesFilter::parseStatusCode(const PTree &node, uint16_t defaultStatusCode)
+uint16_t ResourcesFilter::parseStatusCode(const boost::property_tree::ptree &node, uint16_t defaultStatusCode)
 {
     unsigned int statusCode = node.get<unsigned int>("statusCode", node.get<unsigned int>("code", defaultStatusCode));
 
@@ -53,7 +52,7 @@ uint16_t ResourcesFilter::parseStatusCode(const PTree &node, uint16_t defaultSta
     return static_cast<uint16_t>(statusCode);
 }
 
-void ResourcesFilter::loadStringList(const PTree &node, const std::string &childName, std::list<std::string> &destination)
+void ResourcesFilter::loadStringList(const boost::property_tree::ptree &node, const std::string &childName, std::list<std::string> &destination)
 {
     const auto child = node.get_child_optional(childName);
 
@@ -68,7 +67,7 @@ void ResourcesFilter::loadStringList(const PTree &node, const std::string &child
     }
 }
 
-void ResourcesFilter::loadHeaders(const PTree &node, std::vector<std::pair<std::string, std::string>> &headers)
+void ResourcesFilter::loadHeaders(const boost::property_tree::ptree &node, std::vector<std::pair<std::string, std::string>> &headers)
 {
     for (const auto &header : node)
     {
@@ -76,7 +75,7 @@ void ResourcesFilter::loadHeaders(const PTree &node, std::vector<std::pair<std::
     }
 }
 
-ResourcesFilter::Action ResourcesFilter::parseAction(const PTree &actionNode)
+ResourcesFilter::Action ResourcesFilter::parseAction(const boost::property_tree::ptree &actionNode)
 {
     std::string actionName = actionNode.get<std::string>("type", actionNode.get<std::string>("action", actionNode.get_value<std::string>("")));
 
@@ -270,7 +269,7 @@ void ResourcesFilter::Filter::compileRegex()
 
 bool ResourcesFilter::loadFiltersFromFile(const std::string &filePath)
 {
-    PTree root;
+    boost::property_tree::ptree root;
     boost::property_tree::read_json(filePath, root);
 
     std::list<Filter> loadedFilters;

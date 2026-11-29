@@ -6,6 +6,8 @@
 
 #include <Mantids30/Network/Sockets/socket_tcp.h>
 #include <Mantids30/Network/Sockets/socket_tls.h>
+#include <boost/algorithm/string/classification.hpp>
+#include <boost/algorithm/string/split.hpp>
 #include <cinttypes>
 #include <cstring>
 #include <memory>
@@ -14,21 +16,18 @@ using namespace Mantids30;
 using namespace Mantids30::Network;
 using namespace Mantids30::Runtime::Logs;
 
-std::set<std::string> parseCommaSeparatedString(const std::string &input)
+namespace Mantids30::ConfigBuilder::Server_WebRESTFul::Detail::EngineConfiguration
+{
+/** @brief Split comma-separated values into unique nonempty entries, preserving whitespace. */
+static std::set<std::string> parseCommaSeparatedString(const std::string &input)
 {
     std::set<std::string> result;
-    std::stringstream ss(input);
-    std::string item;
-    while (std::getline(ss, item, ','))
-    {
-        if (!item.empty())
-        {
-            result.insert(item);
-        }
-    }
+    boost::split(result, input, boost::is_any_of(","));
+    result.erase("");
     return result;
 }
 
+/** @brief Create a TCP or TLS listener according to its configuration and required transport options. */
 static std::shared_ptr<Mantids30::Network::Sockets::Socket_Stream> createListenerSocket(const boost::property_tree::ptree &listenerConfig, Mantids30::Runtime::Logs::AppLog *appLog,
                                                                                         const std::string &listenerName, uint64_t options)
 {
@@ -76,6 +75,10 @@ static std::shared_ptr<Mantids30::Network::Sockets::Socket_Stream> createListene
     sock->setUseIPv6(listenerConfig.get<bool>("UseIPv6", false));
     return sock;
 }
+
+} // namespace Mantids30::ConfigBuilder::Server_WebRESTFul::Detail::EngineConfiguration
+
+using namespace Mantids30::ConfigBuilder::Server_WebRESTFul::Detail::EngineConfiguration;
 
 Mantids30::Server::WebRESTFul::Engine *Mantids30::ConfigBuilder::Server_WebRESTFul::Builder::createRESTfulEngine(const boost::property_tree::ptree &config,
                                                                                                                const std::shared_ptr<Mantids30::Runtime::Logs::AppLog> &appLog,
