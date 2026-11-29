@@ -1,6 +1,7 @@
 #include "test_support.h"
 #include <Mantids30/Core/Memory/b_chunks.h>
 #include <Mantids30/Core/Memory/b_mem.h>
+#include <Mantids30/Core/Memory/b_mmap.h>
 #include <Mantids30/Core/Memory/b_ref.h>
 #include <Mantids30/Core/Memory/streamable_string.h>
 #include <array>
@@ -9,7 +10,8 @@
 using namespace Mantids30::Core::Memory::Containers;
 using namespace MemoryTests;
 
-namespace {
+namespace MemoryTests::Containers
+{
 void contents(B_Base &buffer, const std::string &expected)
 {
     CHECK(buffer.size() == expected.size());
@@ -63,6 +65,131 @@ void readContract(B_Base &buffer, const std::string &data)
     CHECK(!buffer.copyOut(&output, 1, data.size()));
     CHECK(output == '!');
 }
+
+/** @brief Consume a bounded view while preserving its source across all storage types. */
+void boundedReadContract(B_Base &buffer, const std::string &data)
+{
+    B_Ref input(&buffer);
+    CHECK(input.readAndDisplaceByte() == 0xaa);
+    CHECK(input.readAndDisplaceBigEndian16() == 0x1234);
+    CHECK(input.readAndDisplaceLittleEndian16() == 0x5678);
+    CHECK(input.readAndDisplaceBigEndian32() == 0x89abcdef);
+    CHECK(input.toString(3) == std::string("a\0b", 3));
+    CHECK(input.displace(3) == 3);
+    CHECK(input.size() == 5);
+    CHECK(input.findChar(0xff, 0, 0, true) == 1);
+    CHECK(input.displace(4) == 4);
+    CHECK(input.size() == 1);
+    CHECK(!input.readAndDisplaceBigEndian16());
+    CHECK(!input.readAndDisplaceLittleEndian16());
+    CHECK(!input.readAndDisplaceBigEndian32());
+    CHECK(input.size() == 1); // Truncated fields must not consume any bytes.
+    char output = '?';
+    CHECK(!input.copyOut(&output, 2));
+    CHECK(output == '?');
+    CHECK(!input.copyOut(nullptr, 1));
+    CHECK(input.readAndDisplaceByte() == '!');
+    CHECK(input.isNull());
+    CHECK(input.toString(0) == "");
+    CHECK(input.copyOut(nullptr, 0) == 0);
+    CHECK(input.displace(0) == 0);
+    CHECK(!input.readAndDisplaceByte());
+    B_Ref otherView(&buffer, 1);
+    CHECK(otherView.readAndDisplaceBigEndian16() == 0x1234);
+    CHECK(otherView.size() == data.size() - 3);
+    CHECK(input.isNull());
+    B_Ref zeroView(&buffer, 10, 1);
+    CHECK(zeroView.readAndDisplaceByte() == 0); // An engaged optional containing zero is a valid field.
+    CHECK(zeroView.isNull());
+    CHECK(!zeroView.readAndDisplaceByte()); // The source has more data, but this bounded view is exhausted.
+    B_Ref tail(&buffer, 16);
+    CHECK(tail.displace(unlimited) == 1); // Displacement reports the actual consumed byte count.
+    CHECK(tail.isNull());
+    CHECK(!buffer.toString(0, unlimited));
+    CHECK(!buffer.copyOut(nullptr, 0, unlimited));
+    contents(buffer, data);
+}
+
+/** @brief Simulate a storage read failure or short copy without relying on an operating-system fault. */
+class FailedReadContainer : public B_MEM
+{
+public:
+    using B_MEM::B_MEM;
+    std::optional<size_t> result;
+
+protected:
+    /** @brief Return the injected storage result to test propagation through common read methods. */
+    std::optional<size_t> copyToBuffer2(void *, const size_t &, const size_t &) override
+    {
+        return result;
+    }
+};
+} // namespace MemoryTests::Containers
+
+using namespace MemoryTests::Containers;
+
+TEST("containers", "copy_failures_and_short_reads_propagate")
+{
+    const std::string data(4, '\0');
+    FailedReadContainer buffer(data.data(), data.size());
+    for (const auto result : {std::optional<size_t>{}, std::optional<size_t>{0}, std::optional<size_t>{1}})
+    {
+        buffer.result = result;
+        CHECK(!buffer.readAndDisplaceBigEndian16());
+        CHECK(!buffer.readAndDisplaceLittleEndian16());
+        CHECK(!buffer.readAndDisplaceBigEndian32());
+        CHECK(buffer.size() == data.size());
+        CHECK(!buffer.toString());
+        std::string target = "prefix:";
+        CHECK(!buffer.copyToString(target));
+        CHECK(target == "prefix:");
+    }
+    buffer.result = std::nullopt;
+    CHECK(!buffer.readAndDisplaceByte());
+    CHECK(buffer.size() == data.size());
+}
+
+TEST("containers", "consuming_reads_across_storage_types")
+{
+    const std::string data("\xaa\x12\x34\x78\x56\x89\xab\xcd\xef" "a\0b?\xffxX!", 17);
+    B_MEM memory(data.data(), data.size());
+    boundedReadContract(memory, data);
+    CHECK(memory.readAndDisplaceByte() == 0xaa);
+    contents(memory, data.substr(1));
+    TempDirectory directory;
+    B_MMAP mapped;
+    CHECK(mapped.referenceFile((directory.path / "reads.bin").string()));
+    CHECK(mapped.append(data.data(), data.size()) == data.size());
+    boundedReadContract(mapped, data);
+    CHECK(mapped.readAndDisplaceByte() == 0xaa);
+    contents(mapped, data.substr(1));
+    for (size_t chunkSize : {size_t(1), size_t(2), size_t(3), size_t(64)})
+    {
+        B_Chunks chunks;
+        chunks.setMaxChunkSize(chunkSize);
+        CHECK(chunks.append(data.data(), data.size()) == data.size());
+        boundedReadContract(chunks, data);
+        CHECK(chunks.prepend("prefix") == 6);
+        CHECK(chunks.append("suffix") == 6);
+        B_Ref view(&chunks, 6, data.size());
+        boundedReadContract(view, data);
+        CHECK(!view.findChar('s', 16, 0, true)); // Searches must remain inside the view.
+        CHECK(chunks.readAndDisplaceByte() == 'p');
+        contents(chunks, "refix" + data + "suffix");
+    }
+    B_MEM empty;
+    CHECK(empty.isNull());
+    CHECK(empty.toString(0) == "");
+    CHECK(empty.displace(0) == 0);
+    CHECK(empty.displace(1) == 0);
+    CHECK(!empty.readAndDisplaceByte());
+    CHECK(empty.isNull());
+    const std::string zeros(8, '\0');
+    B_MEM zeroNumbers(zeros.data(), zeros.size());
+    CHECK(zeroNumbers.readAndDisplaceBigEndian32() == 0);
+    CHECK(zeroNumbers.readAndDisplaceLittleEndian16() == 0);
+    CHECK(zeroNumbers.readAndDisplaceBigEndian16() == 0);
+    CHECK(zeroNumbers.isNull());
 }
 
 TEST("containers", "empty_and_zero_length_operations")
@@ -174,12 +301,10 @@ TEST("containers", "capacity_overflow_and_rejection_are_non_destructive")
     buffer.setMaxSize(2);
     CHECK(buffer.getSizeLeft() == 0);
     CHECK(!buffer.append("x"));
-    buffer.reduceMaxSizeBy(2);
+    CHECK(buffer.reduceMaxSizeBy(2));
     CHECK(buffer.getMaxSize() == 0);
-    throws<std::runtime_error>([&]
-                               {
-                                   buffer.reduceMaxSizeBy(1);
-                               });
+    CHECK(!buffer.reduceMaxSizeBy(1));
+    CHECK(buffer.getMaxSize() == 0);
     CHECK(buffer.clear());
     CHECK(!buffer.append("x"));
 }
