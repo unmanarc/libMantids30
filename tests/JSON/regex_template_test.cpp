@@ -12,7 +12,7 @@
 #include <vector>
 
 using Mantids30::DataFormat::JSON::RegexTemplate;
-namespace Abstract = Mantids30::Core::Memory::Abstract;
+using namespace Mantids30::Core::Memory::Abstract;
 
 /** @brief Fail a regression check with its diagnostic. */
 static void require(bool condition, const char *message)
@@ -174,7 +174,7 @@ static void checkIndexedVariables()
     })");
     const RegexTemplate::IndexedVariables variables = {
         {0, MAKE_VAR(STRING, "hello")},
-        {1, Abstract::Var::makeAbstract(Abstract::Var::Type::INT64, "-42")},
+        {1, Var::makeAbstract(Var::Type::INT64, "-42")},
         {3, nullptr}, {4, MAKE_NULL_VAR}, {-1, MAKE_VAR(STRING, "unused")}
     };
     const auto result = document.render(variables);
@@ -215,13 +215,13 @@ static void checkNamedVariables()
     nullable->setIsNull(true);
     const RegexTemplate::NamedVariables variables = {
         {"text", MAKE_VAR(STRING, text)},
-        {"signed", Abstract::Var::makeAbstract(Abstract::Var::Type::INT64, "-9223372036854775808")},
-        {"unsigned", Abstract::Var::makeAbstract(Abstract::Var::Type::UINT64, "18446744073709551615")},
+        {"signed", Var::makeAbstract(Var::Type::INT64, "-9223372036854775808")},
+        {"unsigned", Var::makeAbstract(Var::Type::UINT64, "18446744073709551615")},
         {"number", MAKE_VAR(DOUBLE, number)},
-        {"boolean", Abstract::Var::makeAbstract(Abstract::Var::Type::BOOL, "true")},
+        {"boolean", Var::makeAbstract(Var::Type::BOOL, "true")},
         {"1", MAKE_VAR(STRING, "numeric key")}, {"pointer", nullptr},
         {"nullable", nullable}, {"void", MAKE_NULL_VAR},
-        {"array", Abstract::Var::makeAbstract(Abstract::Var::Type::STRINGLIST)}
+        {"array", Var::makeAbstract(Var::Type::STRINGLIST)}
     };
     const auto result = document.render(variables);
     const auto &object = result.as_object();

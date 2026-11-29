@@ -32,7 +32,7 @@ std::vector<Case> endpointCases(const std::string &suite)
             cases.push_back({"unsupported." + std::to_string(static_cast<int>(method)), [method]
             {
                 Fixture f;
-                require(!f.endpoints.addEndpoint(method, "resource", Web::Security::NONE, {}, &f.probe, Probe::invoke),
+                require(!f.endpoints.addEndpoint(method, "resource", WebRESTFul::Security::NONE, {}, &f.probe, Probe::invoke),
                         "Unsupported method registered");
                 f.error(f.call(method), Result::INVALID_METHOD_MODE, Code::S_400_BAD_REQUEST, "Invalid Method Mode");
                 require(f.endpoints.handleEndpoint(method, "resource", f.context, {}, false, {}, nullptr)
@@ -64,10 +64,10 @@ std::vector<Case> endpointCases(const std::string &suite)
             f.add();
             Probe replacement;
             replacement.reply = APIReturn(boost::json::object{{"replacement", true}});
-            Web::RESTful::RESTfulAPIEndpointFullDefinition definition;
+            WebRESTFul::RESTful::RESTfulAPIEndpointFullDefinition definition;
             definition.endpointDefinition = Probe::invoke;
             definition.context = &replacement;
-            definition.security.set(Web::Security::NONE, {});
+            definition.security.set(WebRESTFul::Security::NONE, {});
             require(f.endpoints.addEndpoint(Method::POST, "resource", definition), "Replacement failed");
             require(f.call() == Result::SUCCESS && replacement.calls == 1 && f.probe.calls == 0, "Old callback was retained");
             require(f.response.responseJSON()->at("replacement") == true, "Replacement response missing");
@@ -119,7 +119,7 @@ std::vector<Case> endpointCases(const std::string &suite)
                         cases.push_back({name, [requirements, received, scopes, admin]
                         {
                             Fixture f;
-                            f.add(Method::POST, static_cast<Web::Security::Requirements>(requirements), {"READ", "WRITE"});
+                            f.add(Method::POST, static_cast<WebRESTFul::Security::Requirements>(requirements), {"READ", "WRITE"});
                             std::set<std::string> current = {"EXTRA"};
                             if (scopes & 1U)
                             {
@@ -129,7 +129,7 @@ std::vector<Case> endpointCases(const std::string &suite)
                             {
                                 current.insert("WRITE");
                             }
-                            Web::Security::ReceivedAuth auth{bool(received & 1U), bool(received & 2U)};
+                            WebRESTFul::Security::ReceivedAuth auth{bool(received & 1U), bool(received & 2U)};
                             const auto result = f.call(Method::POST, "resource", current, admin, auth);
                             if ((requirements & 1U) && !(received & 1U))
                             {
@@ -155,13 +155,13 @@ std::vector<Case> endpointCases(const std::string &suite)
         cases.push_back({"scope_names_are_case_sensitive", []
         {
             Fixture f;
-            f.add(Method::POST, Web::Security::NONE, {"READ"});
+            f.add(Method::POST, WebRESTFul::Security::NONE, {"READ"});
             f.error(f.call(Method::POST, "resource", {"read"}), Result::INVALID_SCOPE, Code::S_401_UNAUTHORIZED, "Invalid Scope");
         }});
         cases.push_back({"default_full_definition_requires_both_credentials", []
         {
             Fixture f;
-            Web::RESTful::RESTfulAPIEndpointFullDefinition definition;
+            WebRESTFul::RESTful::RESTfulAPIEndpointFullDefinition definition;
             definition.context = &f.probe;
             definition.endpointDefinition = Probe::invoke;
             require(f.endpoints.addEndpoint(Method::POST, "resource", definition), "Registration failed");
@@ -169,11 +169,11 @@ std::vector<Case> endpointCases(const std::string &suite)
         }});
         cases.push_back({"security_configuration_reset", []
         {
-            Web::Security::Configuration config;
-            config.set(Web::Security::JWT_HEADER_AUTH, {"READ"});
+            WebRESTFul::Security::Configuration config;
+            config.set(WebRESTFul::Security::JWT_HEADER_AUTH, {"READ"});
             require(config.requireJWTHeaderAuthentication && !config.requireJWTCookieAuthentication
                         && config.requiredScopes == std::set<std::string>{"READ"}, "Header configuration incorrect");
-            config.set(Web::Security::NONE, {});
+            config.set(WebRESTFul::Security::NONE, {});
             require(!config.requireJWTHeaderAuthentication && !config.requireJWTCookieAuthentication
                         && config.requiredScopes.empty(), "Security configuration retained old requirements");
         }});
@@ -285,11 +285,11 @@ std::vector<Case> endpointCases(const std::string &suite)
         cases.push_back({"explicit_input_preserves_security_checks", []
         {
             Fixture f;
-            f.add(Method::GET, Web::Security::JWT_HEADER_AUTH, {"READ"});
+            f.add(Method::GET, WebRESTFul::Security::JWT_HEADER_AUTH, {"READ"});
             boost::json::value arguments = boost::json::object{};
             f.context.explicitInputJSON = &arguments;
             f.error(f.call(Method::GET), Result::AUTHENTICATION_REQUIRED, Code::S_403_FORBIDDEN, "JWT Authentication Header Required");
-            const Web::Security::ReceivedAuth auth{true, false};
+            const WebRESTFul::Security::ReceivedAuth auth{true, false};
             f.error(f.call(Method::GET, "resource", {}, false, auth), Result::INVALID_SCOPE, Code::S_401_UNAUTHORIZED, "Invalid Scope");
             require(f.call(Method::GET, "resource", {"READ"}, false, auth) == Result::SUCCESS
                         && f.probe.calls == 1 && f.probe.input == arguments, "Authorized embedded call failed");

@@ -7,7 +7,8 @@
 using namespace Mantids30::Core::Memory::Streams;
 using namespace MemoryTests;
 
-namespace {
+namespace MemoryTests::Streams
+{
 // Emulate partial progress, invalid write counts, and EOF failures for stream contracts.
 class Sink : public StreamableObject
 {
@@ -88,7 +89,9 @@ class Uppercase : public StreamableTransformer
 public:
     int eofs = 0;
 };
-}
+} // namespace MemoryTests::Streams
+
+using namespace MemoryTests::Streams;
 
 TEST("streams", "partial_writes_complete_without_duplication")
 {

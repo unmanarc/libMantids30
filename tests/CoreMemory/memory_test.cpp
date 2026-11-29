@@ -10,7 +10,8 @@
 using Mantids30::Core::Helpers::Mem;
 using Mantids30::Core::Memory::Streams::SubParser;
 
-namespace {
+namespace MemoryTests::Helpers
+{
 
 void require(bool condition, const char *message)
 {
@@ -121,7 +122,9 @@ void testFragmentedDelimiter()
     }
 }
 
-} // namespace
+} // namespace MemoryTests::Helpers
+
+using namespace MemoryTests::Helpers;
 
 TEST("helpers", "exhaustive_ascii_comparisons")
 {

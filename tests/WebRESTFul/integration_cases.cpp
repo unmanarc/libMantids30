@@ -10,7 +10,8 @@
 #include <fstream>
 
 namespace WebRESTFulTests {
-namespace {
+namespace IntegrationCases
+{
 
 class TemplatePage
 {
@@ -49,14 +50,14 @@ struct Application
         engine.endpointsHandler[1] = endpoints;
         for (const auto method : {Method::GET, Method::POST, Method::PUT, Method::PATCH, Method::DELETE})
         {
-            add("echo", Web::Security::NONE, {}, method);
+            add("echo", WebRESTFul::Security::NONE, {}, method);
         }
-        add("header", Web::Security::JWT_HEADER_AUTH, {"READ"});
-        add("cookie", Web::Security::JWT_COOKIE_AUTH, {"READ"});
-        add("callback", Web::Security::NONE);
+        add("header", WebRESTFul::Security::JWT_HEADER_AUTH, {"READ"});
+        add("cookie", WebRESTFul::Security::JWT_COOKIE_AUTH, {"READ"});
+        add("callback", WebRESTFul::Security::NONE);
     }
 
-    void add(const std::string &path, Web::Security::Requirements security, const std::set<std::string> &scopes = {}, Method method = Method::POST)
+    void add(const std::string &path, WebRESTFul::Security::Requirements security, const std::set<std::string> &scopes = {}, Method method = Method::POST)
     {
         require(endpoints->addEndpoint(method, path, security, scopes, &probe, Probe::invoke), "Cannot register application endpoint");
     }
@@ -94,13 +95,15 @@ struct Application
     }
 };
 
-} // namespace
+} // namespace IntegrationCases
+
+using namespace IntegrationCases;
 
 std::vector<Case> integrationCases()
 {
     std::vector<Case> cases;
     const auto routeHandler = +[](const std::string &path, HTTP::HTTPv1_Base::Request *, HTTP::HTTPv1_Base::Response *response,
-                                  const std::shared_ptr<void> &object, const Web::Sessions::SessionInfo *) -> Code
+                                  const std::shared_ptr<void> &object, const WebRESTFul::Sessions::SessionInfo *) -> Code
     {
         auto body = std::make_shared<StreamableString>();
         body->setValue(*std::static_pointer_cast<std::string>(object) + path);
@@ -122,20 +125,20 @@ std::vector<Case> integrationCases()
         Mantids30::Runtime::Logs::AppLog log;
         for (const auto &entry : configuration.get_child("Proxies"))
         {
-            auto params = Web::APIProxyConfig::createAPIProxyParams(&log, entry.second);
+            auto params = WebRESTFul::APIProxyConfig::createAPIProxyParams(&log, entry.second);
             require(bool(params), "Cannot parse configured proxy");
             app.engine.config.dynamicRequestHandlersByRoute.emplace_back(entry.first,
-                Web::APIServerConfig::DynamicRequestHandlerDef{routeHandler, std::make_shared<std::string>(params->remoteHost), params->matchExpression});
+                WebRESTFul::APIServerConfig::DynamicRequestHandlerDef{routeHandler, std::make_shared<std::string>(params->remoteHost), params->matchExpression});
         }
         require(app.engine.config.dynamicRequestHandlersByRoute[0].first == "/z", "Configuration order lost");
         require(app.request("/z/page?target=first").body == "first/page", "First duplicate rule not selected");
         require(app.request("/z/page?target=other").body == "fallback/page", "Duplicate fallback not selected");
         app.engine.config.dynamicRequestHandlersByRoute.emplace_back("/z/nested",
-            Web::APIServerConfig::DynamicRequestHandlerDef{routeHandler, std::make_shared<std::string>("nested")});
+            WebRESTFul::APIServerConfig::DynamicRequestHandlerDef{routeHandler, std::make_shared<std::string>("nested")});
         require(app.request("/z/nested/page").body == "fallback/nested/page", "Overlapping routes ignored insertion priority");
         require(app.request("/z").body == "fallback/", "Exact mount did not map to upstream root");
         app.engine.config.dynamicRequestHandlersByRoute.emplace_back("/",
-            Web::APIServerConfig::DynamicRequestHandlerDef{routeHandler, std::make_shared<std::string>("root")});
+            WebRESTFul::APIServerConfig::DynamicRequestHandlerDef{routeHandler, std::make_shared<std::string>("root")});
         require(app.request("/zebra").body == "root/zebra", "Route matched without a path boundary");
         require(app.request("/").body == "root/", "Root mount did not match");
     }});
@@ -148,11 +151,11 @@ std::vector<Case> integrationCases()
         cases.push_back({"dynamic_routes.validated_identity." + expression, [routeHandler, expression]
         {
             Application app;
-            auto condition = std::make_shared<Web::RequestMatchExpression>(expression);
+            auto condition = std::make_shared<WebRESTFul::RequestMatchExpression>(expression);
             app.engine.config.dynamicRequestHandlersByRoute.emplace_back("/site",
-                Web::APIServerConfig::DynamicRequestHandlerDef{routeHandler, std::make_shared<std::string>("private"), condition});
+                WebRESTFul::APIServerConfig::DynamicRequestHandlerDef{routeHandler, std::make_shared<std::string>("private"), condition});
             app.engine.config.dynamicRequestHandlersByRoute.emplace_back("/site",
-                Web::APIServerConfig::DynamicRequestHandlerDef{routeHandler, std::make_shared<std::string>("public")});
+                WebRESTFul::APIServerConfig::DynamicRequestHandlerDef{routeHandler, std::make_shared<std::string>("public")});
             JWT::Token token;
             token.setSubject("account-123");
             token.setClaim("app", "test-app");
@@ -170,10 +173,10 @@ std::vector<Case> integrationCases()
     cases.push_back({"dynamic_routes.request_context_and_no_match", [routeHandler]
     {
         Application app;
-        auto condition = std::make_shared<Web::RequestMatchExpression>(
+        auto condition = std::make_shared<WebRESTFul::RequestMatchExpression>(
             R"(IS_EQUAL($client.ip,"192.0.2.4") && IS_EQUAL($request.method,"POST") && IS_EQUAL($request.uri,"/site/page") && IS_EQUAL($request.get.tag,"two") && IS_EQUAL($request.headers.X-TARGET,"blue") && IS_EQUAL($request.headers.X-MULTI,"second"))");
         app.engine.config.dynamicRequestHandlersByRoute.emplace_back("/site",
-            Web::APIServerConfig::DynamicRequestHandlerDef{routeHandler, std::make_shared<std::string>("selected"), condition});
+            WebRESTFul::APIServerConfig::DynamicRequestHandlerDef{routeHandler, std::make_shared<std::string>("selected"), condition});
         require(app.request("/site/page?tag=one&tag=two", "X-Target: blue\r\nX-Multi: first\r\nX-Multi: second\r\n").body == "selected/page", "Request context lost fields or repeated values");
         require(app.request("/site/page?tag=two", "X-Target: red\r\n").status == 404, "No match did not fall through to files");
     }});
@@ -181,11 +184,11 @@ std::vector<Case> integrationCases()
     {
         Application app;
         app.engine.config.dynamicRequestHandlersByRoute.emplace_back("/site",
-            Web::APIServerConfig::DynamicRequestHandlerDef{routeHandler, std::make_shared<std::string>("json"),
-                std::make_shared<Web::RequestMatchExpression>(R"(IS_EQUAL($request.json.target,"blue") && IS_EQUAL($request.json.version,2) && IS_EQUAL($request.json.flags,"true"))")});
+            WebRESTFul::APIServerConfig::DynamicRequestHandlerDef{routeHandler, std::make_shared<std::string>("json"),
+                std::make_shared<WebRESTFul::RequestMatchExpression>(R"(IS_EQUAL($request.json.target,"blue") && IS_EQUAL($request.json.version,2) && IS_EQUAL($request.json.flags,"true"))")});
         app.engine.config.dynamicRequestHandlersByRoute.emplace_back("/site",
-            Web::APIServerConfig::DynamicRequestHandlerDef{routeHandler, std::make_shared<std::string>("form"),
-                std::make_shared<Web::RequestMatchExpression>(R"(IS_EQUAL($request.post.target,"blue"))")});
+            WebRESTFul::APIServerConfig::DynamicRequestHandlerDef{routeHandler, std::make_shared<std::string>("form"),
+                std::make_shared<WebRESTFul::RequestMatchExpression>(R"(IS_EQUAL($request.post.target,"blue"))")});
         require(app.request("/site/page", "", R"({"target":"blue","version":2,"flags":[false,true]})").body == "json/page", "JSON body not available");
         require(sendRequest(app.engine, rawRequest("POST", "/site/page", "target=blue", "", "application/x-www-form-urlencoded")).body == "form/page", "Form body not available");
     }});
@@ -193,10 +196,10 @@ std::vector<Case> integrationCases()
     {
         Application app;
         app.engine.config.dynamicRequestHandlersByRoute.emplace_back("/site",
-            Web::APIServerConfig::DynamicRequestHandlerDef{routeHandler, std::make_shared<std::string>("private"),
-                std::make_shared<Web::RequestMatchExpression>(R"(IS_EQUAL($request.method,"POST") && REGEX_MATCH($client.ip,"["))")});
+            WebRESTFul::APIServerConfig::DynamicRequestHandlerDef{routeHandler, std::make_shared<std::string>("private"),
+                std::make_shared<WebRESTFul::RequestMatchExpression>(R"(IS_EQUAL($request.method,"POST") && REGEX_MATCH($client.ip,"["))")});
         app.engine.config.dynamicRequestHandlersByRoute.emplace_back("/site",
-            Web::APIServerConfig::DynamicRequestHandlerDef{routeHandler, std::make_shared<std::string>("fallback")});
+            WebRESTFul::APIServerConfig::DynamicRequestHandlerDef{routeHandler, std::make_shared<std::string>("fallback")});
         require(app.request("/site/page").status == 500, "Evaluation error selected a broader rule");
     }});
     cases.push_back({"dynamic_routes.invalid_configuration_and_concurrent_evaluation", []
@@ -204,21 +207,21 @@ std::vector<Case> integrationCases()
         Mantids30::Runtime::Logs::AppLog log;
         boost::property_tree::ptree configuration;
         configuration.put("MatchExpression", "invalid expression");
-        require(!Web::APIProxyConfig::createAPIProxyParams(&log, configuration), "Invalid expression accepted");
-        Web::RequestMatchExpression invalid("invalid expression");
+        require(!WebRESTFul::APIProxyConfig::createAPIProxyParams(&log, configuration), "Invalid expression accepted");
+        WebRESTFul::RequestMatchExpression invalid("invalid expression");
         bool matched = true;
         std::string error;
         require(!invalid.isCompiled() && !invalid.getLastCompilerError().empty(), "Compilation failure was not reported");
         require(!invalid.evaluate(boost::json::object{}, matched, &error) && !matched && !error.empty(), "Evaluation failure was not reported");
         configuration.put("MatchExpression", "");
-        require(!Web::APIProxyConfig::createAPIProxyParams(&log, configuration), "Explicit empty expression accepted");
+        require(!WebRESTFul::APIProxyConfig::createAPIProxyParams(&log, configuration), "Explicit empty expression accepted");
         configuration.erase("MatchExpression");
         configuration.put("UseTLS", "invalid");
-        require(!Web::APIProxyConfig::createAPIProxyParams(&log, configuration), "Invalid boolean accepted");
+        require(!WebRESTFul::APIProxyConfig::createAPIProxyParams(&log, configuration), "Invalid boolean accepted");
         configuration.put("UseTLS", "true");
         configuration.put("RemotePort", "invalid");
-        require(!Web::APIProxyConfig::createAPIProxyParams(&log, configuration), "Invalid port accepted");
-        auto condition = std::make_shared<Web::RequestMatchExpression>(R"(REGEX_MATCH($client.ip,"192[.]0[.]2[.][0-9]+"))");
+        require(!WebRESTFul::APIProxyConfig::createAPIProxyParams(&log, configuration), "Invalid port accepted");
+        auto condition = std::make_shared<WebRESTFul::RequestMatchExpression>(R"(REGEX_MATCH($client.ip,"192[.]0[.]2[.][0-9]+"))");
         std::vector<std::future<void>> workers;
         for (size_t index = 0; index < 8; ++index)
         {
@@ -252,7 +255,7 @@ std::vector<Case> integrationCases()
                         "<!--<%jfunc/value:GET/v1/echo({\"tag\":42})%>-->\n"
                         "<!--<%jfunc/last:GET/v1/echo(null)%>-->");
                     require(app.engine.config.setDocumentRootPath(page.directory.string()), "Cannot set template document root");
-                    using Filter = Web::ResourcesFilter;
+                    using Filter = WebRESTFul::ResourcesFilter;
                     app.engine.config.resourceFilter = std::make_shared<Filter>();
                     Filter::Filter rule;
                     rule.uriRegexs = {"/page.html"};
@@ -266,14 +269,14 @@ std::vector<Case> integrationCases()
                     struct Inputs
                     {
                         std::vector<boost::json::value> values;
-                        static APIReturn invoke(void *context, const RequestContext &request, Web::Sessions::ClientDetails &)
+                        static APIReturn invoke(void *context, const RequestContext &request, WebRESTFul::Sessions::ClientDetails &)
                         {
                             auto &inputs = *static_cast<Inputs *>(context);
                             inputs.values.push_back(*request.inputJSON);
                             return APIReturn(*request.inputJSON);
                         }
                     } inputs;
-                    require(app.endpoints->addEndpoint(Method::GET, "echo", Web::Security::NONE, {}, &inputs, Inputs::invoke),
+                    require(app.endpoints->addEndpoint(Method::GET, "echo", WebRESTFul::Security::NONE, {}, &inputs, Inputs::invoke),
                             "Cannot register embedded echo");
                     const std::string body = pageMethod == "POST" ? "tag=body&submit=1" : "";
                     const auto reply = sendRequest(app.engine, rawRequest(pageMethod, "/page.html" + query, body, "",
@@ -478,7 +481,7 @@ std::vector<Case> integrationCases()
     cases.push_back({"options_override_and_unknown_version", []
     {
         Application app;
-        Web::OptionsHandlerConfig global, specific;
+        WebRESTFul::OptionsHandlerConfig global, specific;
         global.setAllowedOrigins({"https://app.test"}).setAllowedMethods({"GET"});
         specific.setAllowedOrigins({"https://app.test"}).setAllowedMethods({"POST", "OPTIONS"}).setAllowCredentials(true);
         app.endpoints->setEndpointOptions(global);

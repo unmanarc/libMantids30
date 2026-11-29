@@ -11,7 +11,8 @@
 #include <unistd.h>
 
 namespace WebRESTFulTests {
-namespace {
+namespace PolicyCases
+{
 
 class FilterFile
 {
@@ -35,16 +36,16 @@ public:
     std::filesystem::path directory;
 };
 
-using Filter = Web::ResourcesFilter;
+using Filter = WebRESTFul::ResourcesFilter;
 using Action = Filter::Action;
 using ActionType = Filter::ActionType;
 
-class LoggingHandler : public Web::ClientHandler
+class LoggingHandler : public WebRESTFul::ClientHandler
 {
 public:
-    using Web::ClientHandler::ClientHandler;
-    using Web::APIServer_ClientHandler::handleAPIRequestFromFile;
-    using Web::APIServer_ClientHandler::log;
+    using WebRESTFul::ClientHandler::ClientHandler;
+    using WebRESTFul::APIServer_ClientHandler::handleAPIRequestFromFile;
+    using WebRESTFul::APIServer_ClientHandler::log;
     bool isEmbeddedAPICall() const { return m_isEmbeddedAPICall; }
     APIReturn handleAPIRequest(const std::string &base, const uint32_t &version, const std::string &method,
                                const std::string &endpoint, const boost::json::value &parameters) override
@@ -67,7 +68,7 @@ public:
                 log(Mantids30::Runtime::Logs::LogLevel::WARNING, "test", 2048, "outer restored");
             }
         }
-        return Web::ClientHandler::handleAPIRequest(base, version, method, endpoint, parameters);
+        return WebRESTFul::ClientHandler::handleAPIRequest(base, version, method, endpoint, parameters);
     }
 };
 
@@ -117,7 +118,9 @@ Filter::Filter denyFilter()
     return rule;
 }
 
-} // namespace
+} // namespace PolicyCases
+
+using namespace PolicyCases;
 
 std::vector<Case> policyCases(const std::string &suite)
 {
@@ -126,7 +129,7 @@ std::vector<Case> policyCases(const std::string &suite)
     {
         cases.push_back({"defaults", []
         {
-            Web::OptionsHandlerConfig config;
+            WebRESTFul::OptionsHandlerConfig config;
             Endpoints endpoints;
             require(!endpoints.isOptionsEnabled(), "OPTIONS enabled by default");
             const auto response = endpoints.buildCORSOptionsResponse(config);
@@ -140,7 +143,7 @@ std::vector<Case> policyCases(const std::string &suite)
         }});
         cases.push_back({"fluent_setters_and_deduplication", []
         {
-            Web::OptionsHandlerConfig config;
+            WebRESTFul::OptionsHandlerConfig config;
             auto &same = config.setAllowedOrigins({"https://b.test"}).insertAllowedOrigin("https://a.test")
                 .setAllowedMethods({"POST"}).insertAllowedMethod("GET").insertAllowedMethod("GET")
                 .setAllowedHeaders({"Content-Type"}).insertAllowedHeader("Authorization")
@@ -165,7 +168,7 @@ std::vector<Case> policyCases(const std::string &suite)
         {
             cases.push_back({"wildcard." + origin, [origin]
             {
-                Web::OptionsHandlerConfig config;
+                WebRESTFul::OptionsHandlerConfig config;
                 config.insertAllowedOrigin("*");
                 APIReturn response;
                 config.configureAPIReturnOptionsHeaders(response, origin);
@@ -178,7 +181,7 @@ std::vector<Case> policyCases(const std::string &suite)
         {
             cases.push_back({"max_age." + std::to_string(age), [age]
             {
-                Web::OptionsHandlerConfig config;
+                WebRESTFul::OptionsHandlerConfig config;
                 config.setMaxAgeSeconds(age);
                 APIReturn response;
                 config.configureAPIReturnOptionsHeaders(response, "");
@@ -188,7 +191,7 @@ std::vector<Case> policyCases(const std::string &suite)
         cases.push_back({"endpoint_configuration_is_independent_copy", []
         {
             Endpoints endpoints;
-            Web::OptionsHandlerConfig config;
+            WebRESTFul::OptionsHandlerConfig config;
             config.insertAllowedMethod("POST");
             endpoints.setEndpointOptions(config);
             config.setAllowedMethods({"GET"});
@@ -217,7 +220,7 @@ std::vector<Case> policyCases(const std::string &suite)
                     auto endpoints = std::make_shared<Endpoints>();
                     for (const auto method : {Method::GET, Method::POST, Method::PUT, Method::PATCH, Method::DELETE})
                     {
-                        require(endpoints->addEndpoint(method, "echo", Web::Security::NONE, {}, &probe, Probe::invoke),
+                        require(endpoints->addEndpoint(method, "echo", WebRESTFul::Security::NONE, {}, &probe, Probe::invoke),
                                 "Cannot register embedded endpoint");
                     }
                     engine.endpointsHandler[1] = endpoints;
@@ -231,7 +234,7 @@ std::vector<Case> policyCases(const std::string &suite)
                     {
                         FilterFile file("<!--<%jfunc/a:" + endpoint + "(" + arguments + ")%>-->");
                         probe.calls = 0;
-                        require(Web::HTMLIEngine::processResourceFile(handler.get(), file.path.string()) == Code::S_200_OK,
+                        require(WebRESTFul::HTMLIEngine::processResourceFile(handler.get(), file.path.string()) == Code::S_200_OK,
                                 "Template processing failed");
                         require(probe.calls == 1 && probe.input == boost::json::parse(arguments),
                                 "Embedded endpoint did not receive tag arguments");
@@ -254,7 +257,7 @@ std::vector<Case> policyCases(const std::string &suite)
             handler.config = &engine.config;
             const auto output = captureLogs([&]
             {
-                require(Web::HTMLIEngine::processResourceFile(&handler, file.path.string()) == Code::S_200_OK, "Template processing failed");
+                require(WebRESTFul::HTMLIEngine::processResourceFile(&handler, file.path.string()) == Code::S_200_OK, "Template processing failed");
                 handler.handleAPIRequest("/", 1, "POST", "plain", {});
             });
             const std::string marker = "[source=" + file.path.string() + "]";
@@ -456,7 +459,7 @@ std::vector<Case> policyCases(const std::string &suite)
         cases.push_back({"document_root_autoload", []
         {
             FilterFile file(R"([{"uriRegexs":["/private/.*"],"actions":["deny"]}])");
-            Web::APIServerConfig config;
+            WebRESTFul::APIServerConfig config;
             require(config.setDocumentRootPath(file.directory.string()), "Document root rejected");
             require(config.resourceFilter && config.resourceFilter->evaluateURI("/private/file", {}, {}, false, false).matched,
                     "resources.conf was not autoloaded");
@@ -475,8 +478,8 @@ std::vector<Case> policyCases(const std::string &suite)
                     FilterFile files("[]");
                     Engine engine;
                     auto endpoints = std::make_shared<Endpoints>();
-                    require(endpoints->addEndpoint(Method::POST, "timed", Web::Security::NONE, {}, nullptr,
-                        +[](void *, const RequestContext &, Web::Sessions::ClientDetails &) -> APIReturn
+                    require(endpoints->addEndpoint(Method::POST, "timed", WebRESTFul::Security::NONE, {}, nullptr,
+                        +[](void *, const RequestContext &, WebRESTFul::Sessions::ClientDetails &) -> APIReturn
                         {
                             std::this_thread::sleep_for(std::chrono::milliseconds(5));
                             return APIReturn(boost::json::object{{"ok", true}});

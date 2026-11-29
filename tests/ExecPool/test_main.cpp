@@ -184,18 +184,18 @@ static void loggingTests(const char *executable)
 
 static void tests(const char *executable)
 {
-    namespace JSON = Mantids30::DataFormat::JSON;
+    using namespace Mantids30::DataFormat::JSON;
     const uint64_t maximum = std::numeric_limits<uint64_t>::max();
     const boost::json::value ids = boost::json::object{
         {"negative", -1}, {"decimal", 1.5}, {"string", "1"},
         {"zero", 0}, {"positive", 42}, {"maximum", maximum}};
-    require(JSON::ASUINT64(ids, "negative", 99) == 99, "negative unsigned fallback");
-    require(JSON::ASUINT64(ids, "decimal", 99) == 99, "decimal unsigned fallback");
-    require(JSON::ASUINT64(ids, "string", 99) == 99, "string unsigned fallback");
-    require(JSON::ASUINT64(ids, "missing", 99) == 99, "missing unsigned fallback");
-    require(JSON::ASUINT64(ids, "zero", 99) == 0, "unsigned zero");
-    require(JSON::ASUINT64(ids, "positive", 99) == 42, "positive signed conversion");
-    require(JSON::ASUINT64(ids, "maximum", 99) == maximum, "full unsigned range");
+    require(ASUINT64(ids, "negative", 99) == 99, "negative unsigned fallback");
+    require(ASUINT64(ids, "decimal", 99) == 99, "decimal unsigned fallback");
+    require(ASUINT64(ids, "string", 99) == 99, "string unsigned fallback");
+    require(ASUINT64(ids, "missing", 99) == 99, "missing unsigned fallback");
+    require(ASUINT64(ids, "zero", 99) == 0, "unsigned zero");
+    require(ASUINT64(ids, "positive", 99) == 42, "positive signed conversion");
+    require(ASUINT64(ids, "maximum", 99) == maximum, "full unsigned range");
 
     // Preserve the original AppSpawn output-only use case.
     {

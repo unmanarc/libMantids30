@@ -19,19 +19,19 @@ static void require(bool condition, const char *message)
 /** @brief Verify copied files, order, nested arrays, ignored files and all-or-nothing saves. */
 static void checkDirectory(const std::filesystem::path &directory)
 {
-    namespace fs = std::filesystem;
+    using namespace std::filesystem;
     const auto path = directory / "collection.d";
     require(Mantids30::DataFormat::JSON::readConfigDirectory(path.string()).empty(), "Missing collection not empty");
     // Exercise initial publication separately from exchange of an existing directory.
     Mantids30::DataFormat::JSON::writeConfigDirectory(path.string(), {boost::json::object{{"id", "initial"}}});
     require(Mantids30::DataFormat::JSON::readConfigDirectory(path.string()).size() == 1, "Initial publication failed");
-    for (const auto &entry : fs::directory_iterator(path))
+    for (const auto &entry : directory_iterator(path))
     {
         struct stat status{};
         require(stat(entry.path().c_str(), &status) == 0 && (status.st_mode & 0777) == 0600, "Configuration permissions not private");
     }
-    fs::remove_all(path);
-    fs::create_directory(path);
+    remove_all(path);
+    create_directory(path);
     const boost::json::object first{{"name", "../first/λ"}, {"args", boost::json::array{"one", "two"}}};
     const boost::json::object second{{"name", "second"}};
     std::ofstream(path / "20-second.json") << second;
@@ -42,7 +42,7 @@ static void checkDirectory(const std::filesystem::path &directory)
     require(Mantids30::DataFormat::JSON::readConfigDirectory(path.string()) == expected, "Copied file ordering changed");
     Mantids30::DataFormat::JSON::writeConfigDirectory(path.string() + "/", {second, first});
     require(Mantids30::DataFormat::JSON::readConfigDirectory(path.string()) == boost::json::array{second, first}, "Saved order changed");
-    require(fs::exists(path / "notes.txt") && fs::exists(path / "disabled.json.disabled"), "Unrelated files removed");
+    require(exists(path / "notes.txt") && exists(path / "disabled.json.disabled"), "Unrelated files removed");
     bool failed = false;
     try
     {
@@ -54,7 +54,7 @@ static void checkDirectory(const std::filesystem::path &directory)
     }
     require(failed && Mantids30::DataFormat::JSON::readConfigDirectory(path.string()) == boost::json::array{second, first},
             "Partial save changed collection");
-    for (const auto &entry : fs::directory_iterator(directory))
+    for (const auto &entry : directory_iterator(directory))
     {
         require(entry.path().filename().string().find("collection.d.") != 0, "Staging directory leaked");
     }
@@ -69,8 +69,8 @@ static void checkDirectory(const std::filesystem::path &directory)
         failed = true;
     }
     require(failed, "Array document accepted in collection");
-    fs::remove(path / "invalid.json");
-    fs::create_symlink(path / "notes.txt", path / "link.json");
+    remove(path / "invalid.json");
+    create_symlink(path / "notes.txt", path / "link.json");
     failed = false;
     try
     {
@@ -81,12 +81,12 @@ static void checkDirectory(const std::filesystem::path &directory)
         failed = true;
     }
     require(failed, "Symlink JSON entry accepted");
-    fs::remove(path / "link.json");
+    remove(path / "link.json");
     Mantids30::DataFormat::JSON::writeConfigDirectory(path.string(), {});
     require(Mantids30::DataFormat::JSON::readConfigDirectory(path.string()).empty(), "Last deletion left entries");
-    fs::remove_all(path);
-    fs::create_directory(path);
-    fs::create_directory(path / "invalid.json");
+    remove_all(path);
+    create_directory(path);
+    create_directory(path / "invalid.json");
     failed = false;
     try
     {
@@ -97,7 +97,7 @@ static void checkDirectory(const std::filesystem::path &directory)
         failed = true;
     }
     require(failed, "Directory JSON entry accepted");
-    fs::remove_all(path);
+    remove_all(path);
     std::ofstream(path) << "blocked";
     failed = false;
     try
@@ -108,8 +108,8 @@ static void checkDirectory(const std::filesystem::path &directory)
     {
         failed = true;
     }
-    require(failed && fs::is_regular_file(path), "Invalid target replaced");
-    fs::remove(path);
+    require(failed && is_regular_file(path), "Invalid target replaced");
+    remove(path);
 }
 
 /** @brief Isolate collection files and always remove test artifacts. */

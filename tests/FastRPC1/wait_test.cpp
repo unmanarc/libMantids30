@@ -14,7 +14,8 @@ using Mantids30::Protocol::FastRPC1;
 using Mantids30::Network::Sockets::Socket_Stream;
 using namespace std::chrono_literals;
 
-namespace {
+namespace FastRPC1Tests::Wait
+{
 /** @brief Fail independently of build assertion settings. */
 void require(bool condition, const char *message)
 {
@@ -200,7 +201,9 @@ void checkDisconnected()
     fixture.rpc.runRemoteRPCMethod("peer", "disconnect", {}, &error, false);
     require(!error.at("succeed").as_bool() && error.at("errorId").as_int64() == 6, "Disconnect was reported as an execution timeout");
 }
-} // namespace
+} // namespace FastRPC1Tests::Wait
+
+using namespace FastRPC1Tests::Wait;
 
 /** @brief Run the deterministic notification regression and concurrent deadline check. */
 int main(int argc, char **argv)

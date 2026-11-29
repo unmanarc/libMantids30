@@ -5,18 +5,19 @@
 #include <thread>
 
 namespace WebRESTFulTests {
-namespace {
+namespace StateCases
+{
 
 struct WebSocketProbe
 {
     static inline size_t calls = 0;
     static inline boost::json::value json;
     static inline std::string raw;
-    static inline Web::Sessions::ClientDetails details;
+    static inline WebRESTFul::Sessions::ClientDetails details;
 
     static void invoke(void *, const std::shared_ptr<Mantids30::Core::Memory::Containers::B_Chunks> &content,
-                       const boost::json::value &value, const Web::WebSocket::WebSocketParameters &,
-                       Web::Sessions::ClientDetails &client)
+                       const boost::json::value &value, const WebRESTFul::WebSocket::WebSocketParameters &,
+                       WebRESTFul::Sessions::ClientDetails &client)
     {
         ++calls;
         json = value;
@@ -25,7 +26,9 @@ struct WebSocketProbe
     }
 };
 
-} // namespace
+} // namespace StateCases
+
+using namespace StateCases;
 
 std::vector<Case> stateCases(const std::string &suite)
 {
@@ -41,7 +44,7 @@ std::vector<Case> stateCases(const std::string &suite)
             token.setJwtId("session-789");
             token.addScope("READ");
             const auto before = std::time(nullptr);
-            Web::Sessions::Session session(token);
+            WebRESTFul::Sessions::Session session(token);
             const auto after = std::time(nullptr);
             token.setSubject("changed");
             require(session.getUser() == "account-123" && session.getDomain() == "example.test"
@@ -54,7 +57,7 @@ std::vector<Case> stateCases(const std::string &suite)
         }});
         cases.push_back({"activity_expiration_without_sleep", []
         {
-            Web::Sessions::Session session(JWT::Token{});
+            WebRESTFul::Sessions::Session session(JWT::Token{});
             const auto first = session.getFirstActivity();
             const auto now = std::time(nullptr);
             session.setLastActivity(now - 1000);
@@ -69,7 +72,7 @@ std::vector<Case> stateCases(const std::string &suite)
         }});
         cases.push_back({"variables_crud_null_and_value_copy", []
         {
-            Web::Sessions::Session_Vars vars;
+            WebRESTFul::Sessions::Session_Vars vars;
             require(!vars.doesSessionVariableExist("missing") && vars.getSessionVariableValue("missing").is_null(), "Missing variable is not null");
             require(!vars.doesSessionVariableExist("missing"), "Reading inserted missing variable");
             boost::json::value value = boost::json::object{{"items", boost::json::array{1, "two", nullptr}}};
@@ -89,7 +92,7 @@ std::vector<Case> stateCases(const std::string &suite)
         }});
         cases.push_back({"concurrent_variables_and_activity", []
         {
-            Web::Sessions::Session session(JWT::Token{});
+            WebRESTFul::Sessions::Session session(JWT::Token{});
             std::atomic<bool> good{true};
             std::vector<std::thread> threads;
             for (unsigned worker = 0; worker < 8; ++worker)
@@ -123,7 +126,7 @@ std::vector<Case> stateCases(const std::string &suite)
         }});
         cases.push_back({"client_details_json", []
         {
-            Web::Sessions::ClientDetails details;
+            WebRESTFul::Sessions::ClientDetails details;
             details.ipAddress = "2001:db8::1";
             details.userAgent = "curl/8.0";
             details.tlsCommonName = "client.test";
@@ -138,10 +141,10 @@ std::vector<Case> stateCases(const std::string &suite)
         {
             cases.push_back({"default_security." + std::to_string(received), [received]
             {
-                Web::WebSocket::Endpoints endpoints;
-                require(endpoints.addEndpoint("/events", Web::WebSocket::Endpoint{}), "WebSocket registration failed");
-                Web::WebSocket::Endpoints::SecurityParameters auth{bool(received & 1U), bool(received & 2U), bool(received & 4U)};
-                using WSResult = Web::WebSocket::Endpoints::HandleResult;
+                WebRESTFul::WebSocket::Endpoints endpoints;
+                require(endpoints.addEndpoint("/events", WebRESTFul::WebSocket::Endpoint{}), "WebSocket registration failed");
+                WebRESTFul::WebSocket::Endpoints::SecurityParameters auth{bool(received & 1U), bool(received & 2U), bool(received & 4U)};
+                using WSResult = WebRESTFul::WebSocket::Endpoints::HandleResult;
                 const auto expected = received == 7 ? WSResult::SUCCESS : WSResult::AUTHENTICATION_REQUIRED;
                 require(endpoints.checkEndpoint("/events", {}, false, auth) == expected, "WebSocket security check incorrect");
                 require(endpoints.checkEndpoint("/events", {}, true, auth) == expected, "Admin bypassed WebSocket authentication");
@@ -154,18 +157,18 @@ std::vector<Case> stateCases(const std::string &suite)
             cases.push_back({"event_dispatch." + std::to_string(static_cast<int>(event)), [event]
             {
                 Engine engine;
-                auto endpoints = std::make_shared<Web::WebSocket::Endpoints>();
+                auto endpoints = std::make_shared<WebRESTFul::WebSocket::Endpoints>();
                 engine.setWebsocketEndpoints(endpoints);
-                Web::WebSocket::Endpoint endpoint;
+                WebRESTFul::WebSocket::Endpoint endpoint;
                 endpoint.sessionStartHandler = WebSocketProbe::invoke;
                 endpoint.textMessageReceivedHandler = WebSocketProbe::invoke;
                 endpoint.binaryMessageReceivedHandler = WebSocketProbe::invoke;
                 endpoint.sessionEndHandler = WebSocketProbe::invoke;
                 endpoints->addEndpoint("/events", endpoint);
-                using WSResult = Web::WebSocket::Endpoints::HandleResult;
+                using WSResult = WebRESTFul::WebSocket::Endpoints::HandleResult;
                 require(endpoints->checkEndpoint("/events", {}, false, {true, true, true}) == WSResult::SUCCESS, "Endpoint check failed");
                 Fixture f;
-                Web::WebSocket::WebSocketParameters parameters;
+                WebRESTFul::WebSocket::WebSocketParameters parameters;
                 parameters.clientRequest = &f.request;
                 auto content = std::make_shared<Mantids30::Core::Memory::Containers::B_Chunks>();
                 const std::string raw = R"({"message":"hello"})";
@@ -187,8 +190,8 @@ std::vector<Case> stateCases(const std::string &suite)
         }
         cases.push_back({"registry_lookup_and_empty_connections", []
         {
-            Web::WebSocket::Endpoints endpoints;
-            endpoints.addEndpoint("/events", Web::WebSocket::Endpoint{});
+            WebRESTFul::WebSocket::Endpoints endpoints;
+            endpoints.addEndpoint("/events", WebRESTFul::WebSocket::Endpoint{});
             const auto endpoint = endpoints.getWebSocketEndpointByURI("/events");
             require(endpoint && !endpoints.getWebSocketEndpointByURI("/events/"), "Endpoint lookup not exact");
             require(endpoint->getActiveUserConnectionsCount("nobody") == 0, "Empty endpoint has user connections");

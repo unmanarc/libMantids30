@@ -7,7 +7,8 @@
 using namespace Mantids30::Core::Memory::Abstract;
 using namespace MemoryTests;
 
-namespace {
+namespace MemoryTests::Variables
+{
 // Apply the same bounds, parsing, copy, null-state, and JSON checks to every integer width.
 template <class Variable, class Value>
 void integerContract(Var::Type type, const std::string &below, const std::string &above)
@@ -97,7 +98,9 @@ public:
         return true;
     }
 };
-}
+} // namespace MemoryTests::Variables
+
+using namespace MemoryTests::Variables;
 
 TEST("variables", "int8_range_parsing_copy_json_and_type")
 {

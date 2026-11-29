@@ -16,7 +16,8 @@
 
 using Mantids30::Core::Helpers::ResourceMonitor;
 
-namespace {
+namespace CoreHelpersTests::ResourceSampling
+{
 
 /** @brief Fails the test without relying on assertions enabled in the build. */
 void require(bool condition, const char *message)
@@ -152,7 +153,9 @@ void testSampling()
     }
 }
 
-} // namespace
+} // namespace CoreHelpersTests::ResourceSampling
+
+using namespace CoreHelpersTests::ResourceSampling;
 
 /** @brief Runs native resource checks using locale-independent parsing. */
 int main()

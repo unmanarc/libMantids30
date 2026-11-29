@@ -1,7 +1,8 @@
 #include "test_support.h"
 
 namespace HTTPParserTests {
-namespace {
+namespace ClientCases
+{
 
 using Inspect = std::function<void(Client &)>;
 
@@ -36,7 +37,9 @@ RawCase invalid(const std::string &name, const std::string &raw)
     }};
 }
 
-} // namespace
+} // namespace ClientCases
+
+using namespace ClientCases;
 
 std::vector<RawCase> clientCases(const std::string &suite)
 {

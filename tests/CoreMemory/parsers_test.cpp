@@ -5,7 +5,8 @@
 using namespace Mantids30::Core::Memory::Streams;
 using namespace MemoryTests;
 
-namespace {
+namespace MemoryTests::Parsers
+{
 // Capture parser callbacks so tests can compare consumed input and delivered payload.
 class Probe : public SubParser
 {
@@ -66,7 +67,9 @@ public:
         return true;
     }
 };
-}
+} // namespace MemoryTests::Parsers
+
+using namespace MemoryTests::Parsers;
 
 TEST("parsers", "buffered_delimiter_every_fragment_size_and_unconsumed_tail")
 {

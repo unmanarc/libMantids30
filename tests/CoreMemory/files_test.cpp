@@ -12,14 +12,17 @@ using namespace Mantids30::Core::Memory::Containers;
 using namespace Mantids30::Core::Memory::Streams;
 using namespace MemoryTests;
 
-namespace {
+namespace MemoryTests::Files
+{
 std::string readFile(const std::filesystem::path &path)
 {
     std::ifstream file(path, std::ios::binary);
     CHECK(file.good());
     return {std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
 }
-}
+} // namespace MemoryTests::Files
+
+using namespace MemoryTests::Files;
 
 TEST("files", "filemap_empty_append_prepend_displace_truncate_and_reopen")
 {

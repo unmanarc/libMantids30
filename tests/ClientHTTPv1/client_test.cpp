@@ -19,7 +19,8 @@ using Mantids30::Protocol::HTTP::HTTPv1_Base;
 using Mantids30::Protocol::HTTP::Content;
 using Mantids30::Protocol::HTTP::Status;
 
-namespace {
+namespace ClientHTTPv1Tests
+{
 
 void require(bool condition, const std::string &message)
 {
@@ -456,7 +457,9 @@ void runTests()
     }
 }
 
-} // namespace
+} // namespace ClientHTTPv1Tests
+
+using namespace ClientHTTPv1Tests;
 
 int main(int argc, char **argv)
 {

@@ -1,7 +1,8 @@
 #include "test_support.h"
 
 namespace HTTPParserTests {
-namespace {
+namespace ServerCases
+{
 
 using Inspect = std::function<void(Server &)>;
 
@@ -49,7 +50,9 @@ void varEquals(const std::shared_ptr<Mantids30::Core::Memory::Abstract::Vars> &v
     require(value && value->toString() == expected, "Wrong decoded variable: " + name);
 }
 
-} // namespace
+} // namespace ServerCases
+
+using namespace ServerCases;
 
 std::vector<RawCase> serverCases(const std::string &suite)
 {
