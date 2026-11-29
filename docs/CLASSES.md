@@ -125,7 +125,8 @@ column unless fully qualified. A dash marks macros; `::` marks the global namesp
 | `STRINGLIST` | `Mantids30::Core::Memory::Abstract` | `Core/Memory/a_stringlist.h` | List of strings |
 | `VariableMap` | `Mantids30::Core::Memory::Abstract` | `Core/Memory/a_map.h` | Map of typed variables |
 | `Vars` | `Mantids30::Core::Memory::Abstract` | `Core/Memory/vars.h` | Variable collection with JSON/string conversion |
-| `B_Base` | `Mantids30::Core::Memory::Containers` | `Core/Memory/b_base.h` | Binary container interface |
+| `Images` | `Mantids30::Core::Memory` | `Core/Memory/images.h` | Bounded PNG/JPEG/GIF metadata inspection with explicit byte and dimension limits; no pixel decoding |
+| `B_Base` | `Mantids30::Core::Memory::Containers` | `Core/Memory/b_base.h` | Binary container interface with consuming byte and endian reads |
 | `BinaryContainerChunk` | `Mantids30::Core::Memory::Containers` | `Core/Memory/b_chunk.h` | Single chunk of binary data |
 | `B_Chunks` | `Mantids30::Core::Memory::Containers` | `Core/Memory/b_chunks.h` | Chunk list container |
 | `B_MEM` | `Mantids30::Core::Memory::Containers` | `Core/Memory/b_mem.h` | Contiguous memory container |

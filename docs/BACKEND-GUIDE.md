@@ -137,13 +137,13 @@ struct Globals
 
 using namespace Example::WEB;
 
-namespace {
+namespace Example::WEB {
 /**
  * @brief Return session metadata without allowing response caching.
  * @param request Cookie-authenticated request.
  * @return User, current CSRF value and remaining session lifetime.
  */
-APIReturn sessionInfo(void *, const RESTful::RequestContext &request, Sessions::ClientDetails &)
+static APIReturn sessionInfo(void *, const RESTful::RequestContext &request, Sessions::ClientDetails &)
 {
     APIReturn result(boost::json::object{{"user", request.jwtToken->getSubject()},
                                        {"csrfToken", request.jwtToken->getJwtId()},
@@ -157,7 +157,7 @@ APIReturn sessionInfo(void *, const RESTful::RequestContext &request, Sessions::
  * @brief Copy the collection while holding its mutex.
  * @return An array of items; no mutable reference escapes the lock.
  */
-APIReturn readItems(void *, const RESTful::RequestContext &, Sessions::ClientDetails &)
+static APIReturn readItems(void *, const RESTful::RequestContext &, Sessions::ClientDetails &)
 {
     boost::json::array snapshot;
     {
@@ -175,7 +175,7 @@ APIReturn readItems(void *, const RESTful::RequestContext &, Sessions::ClientDet
  * @return The appended item or HTTP 400/403 for invalid input or CSRF.
  * @note Items exist only in memory and disappear on restart.
  */
-APIReturn addItem(void *, const RESTful::RequestContext &request, Sessions::ClientDetails &)
+static APIReturn addItem(void *, const RESTful::RequestContext &request, Sessions::ClientDetails &)
 {
     if (request.jwtToken->getJwtId().empty()
         || request.clientRequest->headers.getOptionValueStringByName("X-CSRF-Token") != request.jwtToken->getJwtId())
@@ -279,7 +279,7 @@ public:
         Globals::webServer.reset();
     }
 };
-} // namespace
+} // namespace Example::WEB
 
 /** @brief Run the application lifecycle and return its exit status. */
 int main(int argc, char *argv[])

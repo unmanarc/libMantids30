@@ -51,18 +51,17 @@ JSON helpers, `DataTables` and `StreamableJSON` belong to `DataFormat::JSON`.
 `Protocol::HTTP::WebSocket`, while server endpoints and connections belong
 to `Server::WebRESTFul::WebSocket`.
 
-Use local namespace aliases to keep application code concise:
+Use using directives to keep application code concise. Retain module names where class names overlap:
 
 ```cpp
 #include <Mantids30/ConfigBuilder/Runtime_Logs/config_builder.h>
 #include <Mantids30/ConfigBuilder/Server_WebRESTFul/config_builder.h>
 #include <Mantids30/DB/SQLite3/sqlconnector_sqlite3.h>
 
-namespace Logging = Mantids30::ConfigBuilder::Runtime_Logs;
-namespace REST = Mantids30::ConfigBuilder::Server_WebRESTFul;
-namespace SQLite = Mantids30::DB::SQLite3;
+using namespace Mantids30::ConfigBuilder;
+using namespace Mantids30::DB::SQLite3;
 
-auto log = Logging::Builder::createInitLog();
-SQLite::SQLConnector_SQLite3 database;
-// REST::Builder::createRESTfulEngine(...) creates the configured server.
+auto log = Runtime_Logs::Builder::createInitLog();
+SQLConnector_SQLite3 database;
+// Server_WebRESTFul::Builder::createRESTfulEngine(...) creates the configured server.
 ```
