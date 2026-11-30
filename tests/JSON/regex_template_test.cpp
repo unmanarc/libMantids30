@@ -113,7 +113,7 @@ static void checkConversions()
     require(convert("-9223372036854775809").as_array()[1].as_int64() == 0, "Signed underflow accepted");
     require(convert("18446744073709551616").as_array()[2].as_uint64() == 0, "Unsigned overflow accepted");
     require(convert("-1.25e2").as_array()[3].as_double() == -125.0, "Exponent conversion failed");
-    for (const std::string input : {"12x", " 12", "12 ", "+12", "nan", "inf", "1e9999", "1e-9999"})
+    for (const std::string &input : std::vector<std::string>{"12x", " 12", "12 ", "+12", "nan", "inf", "1e9999", "1e-9999", "0x1p2", "-0X1p2", "\t12", "12\n", std::string("12\0x", 4)})
     {
         const auto result = convert(input).as_array();
         require(result[1].as_int64() == 0 && result[2].as_uint64() == 0 && result[3].as_double() == 0,

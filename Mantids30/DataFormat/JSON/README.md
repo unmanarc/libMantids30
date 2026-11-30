@@ -127,8 +127,9 @@ interpolation within a longer string is not supported. A string beginning with
 
 Missing/unmatched groups and invalid or out-of-range conversions retain their
 defaults. Numeric conversion consumes the complete capture, accepts no leading
-`+` or whitespace, and uses `std::from_chars` independently of the process locale.
-The compiler therefore needs floating-point `std::from_chars` support. Invalid
+`+` or whitespace, and is independent of the process locale. Integer conversion
+uses `std::from_chars`; floating-point conversion uses the shared `DOUBLE` parser,
+which also supports GCC 8 on RHEL 8. Invalid
 placeholder definitions or template JSON syntax are recorded in `document.error()`
 without throwing; invalid templates render as `null`. Captured JSON syntax errors
 also retain the default without throwing. Optional per-call diagnostics identify

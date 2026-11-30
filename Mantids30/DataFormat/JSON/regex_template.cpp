@@ -1,5 +1,7 @@
 #include "regex_template.h"
 
+#include <Mantids30/Core/Memory/a_double.h>
+
 #include <algorithm>
 #include <charconv>
 #include <cmath>
@@ -324,8 +326,8 @@ bool RegexTemplate::replace(boost::json::value &value, Type type, std::string_vi
         return false;
     }
 
-    // Parse directly from the captured range: no substring allocations, locale
-    // changes or exception-based conversion in the rendering path.
+    // Integer conversions parse the captured range directly; floating-point
+    // conversion below uses the shared parser for older standard libraries.
     const char *const end = capture.data() + capture.size();
     switch (type)
     {
@@ -353,11 +355,11 @@ bool RegexTemplate::replace(boost::json::value &value, Type type, std::string_vi
     }
     case Type::Number:
     {
-        double number = 0;
-        const auto parsed = std::from_chars(capture.data(), end, number, std::chars_format::general);
-        if (parsed.ec == std::errc{} && parsed.ptr == end && std::isfinite(number))
+        // Reuse the locale-independent parser that supports GCC 8 on RHEL 8.
+        Core::Memory::Abstract::DOUBLE number;
+        if (number.fromString(capture) && std::isfinite(number.getValue()))
         {
-            value = number;
+            value = number.getValue();
             return true;
         }
         break;
