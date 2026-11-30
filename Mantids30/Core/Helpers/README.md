@@ -86,3 +86,28 @@ the direct child terminates. Check both `status == AppExec::Status::SUCCESS` and
 `exitCode == 0`; signal termination is represented as 128 plus the signal number.
 The result's output string is empty. Embedded NULs in paths or arguments are
 rejected. This API is unavailable on Windows.
+
+## Typed configuration values
+
+`PropertyTree::get<T>` substitutes `%NAME%` using a string-to-string variable map
+before converting the result with Boost.PropertyTree's translators. Strings,
+integers, booleans and floating-point values use the same interface:
+
+```cpp
+#include <Mantids30/Core/Helpers/propertytree.h>
+
+boost::property_tree::ptree config;
+config.put("ListenPort", "%PORT%");
+const std::map<std::string, std::string> vars{{"PORT", "8080"}};
+const auto port = Mantids30::Core::Helpers::PropertyTree::get<uint16_t>(config, "ListenPort", 80, vars);
+```
+
+The overload with a default returns that default for missing or invalid values.
+The overload without a default throws `ptree_bad_path` or `ptree_bad_data` instead.
+String defaults also undergo substitution. An empty path reads the current node.
+Variables are case-sensitive and applied once each in map order; unknown names
+remain unchanged. Reads never modify the source tree.
+
+Callers must read expressions, regex patterns and other syntax containing literal
+percent sequences directly from the tree without substitution. REST proxy
+`MatchExpression` follows this rule, including string literals inside expressions.
