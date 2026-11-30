@@ -7,9 +7,9 @@
 
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <memory> // std::unique_ptr / std::shared_ptr were used without including this
 #include <optional>
-#include <regex>
 #include <string>
 #include <vector>
 
@@ -26,6 +26,15 @@ using ApiCallback_t = std::function<boost::json::value(
 class MantidsLang : public Mantids30::Core::Memory::Streams::StreamableObject
 {
 public:
+    /** @brief Native function receiving a borrowed context pointer and a typed JSON argument. */
+    using InternalFunction_t = std::function<boost::json::value(void *, const boost::json::value &)>;
+
+    /** @brief Functions available to output expressions, nested blocks and rendered files. */
+    std::map<std::string, InternalFunction_t> internalFunctions;
+
+    /** @brief Borrowed callback context; its lifetime must cover template rendering. */
+    void *internalFunctionContext = nullptr;
+
     struct Token
     {
         enum class Type : uint8_t {
@@ -55,7 +64,21 @@ public:
     void setDefaultPath(const std::string &newDefaultPath);
 
 private:
-    static const std::regex &tagRegex();
+    /** @brief Find a complete tag without treating quoted text or JSON object braces as delimiters. */
+    static bool findTag(const std::string &text, size_t searchStart, size_t &tagStart, size_t &tagLength);
+
+    /** @brief Find the matching bracket, respecting nested brackets and quoted JSON/path strings. */
+    static size_t findClosingBracket(const std::string &text, size_t bracketStart);
+
+    /**
+     * @brief Resolve a path, JSON literal or native function call for an output command.
+     * @return A typed JSON value (null for missing paths), or nullopt for invalid expressions.
+     * @param functionDepth Native call nesting depth, limited to 64 to bound stack use.
+     */
+    std::optional<boost::json::value> evaluateParameter(const std::string &expression,
+                                                       const boost::json::value &currentJsonContext,
+                                                       size_t functionDepth = 0) const;
+
     static std::string trimCopy(const std::string &in);
     static std::string extractCommandName(const std::string &tagName);
 

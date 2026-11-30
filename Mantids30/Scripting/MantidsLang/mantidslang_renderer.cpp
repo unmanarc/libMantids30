@@ -14,6 +14,59 @@
 using namespace Mantids30;
 using namespace Mantids30::Scripting;
 
+std::optional<boost::json::value> MantidsLang::evaluateParameter(const std::string &expression,
+                                                               const boost::json::value &currentJsonContext,
+                                                               size_t functionDepth) const
+{
+    const std::string parameter = trimCopy(expression);
+    if (parameter.empty())
+    {
+        return std::nullopt;
+    }
+
+    if (parameter.front() == '$')
+    {
+        const auto *value = Mantids30::DataFormat::JSON::Path(parameter).resolve(currentJsonContext);
+        return value != nullptr ? *value : boost::json::value{};
+    }
+
+    if (parameter.front() == '&')
+    {
+        const size_t bracketStart = parameter.find('[');
+        if (functionDepth >= 64 || bracketStart == std::string::npos ||
+            findClosingBracket(parameter, bracketStart) != parameter.size() - 1)
+        {
+            return std::nullopt;
+        }
+
+        // Blocks share the root registry so registration can happen before streaming.
+        const MantidsLang *owner = this;
+        while (owner->parent != nullptr)
+        {
+            owner = owner->parent;
+        }
+        const auto name = trimCopy(parameter.substr(1, bracketStart - 1));
+        const auto function = owner->internalFunctions.find(name);
+        if (name.empty() || function == owner->internalFunctions.end() || !function->second)
+        {
+            return std::nullopt;
+        }
+
+        auto input = evaluateParameter(parameter.substr(bracketStart + 1, parameter.size() - bracketStart - 2),
+                                       currentJsonContext, functionDepth + 1);
+        if (!input)
+        {
+            return std::nullopt;
+        }
+        return function->second(owner->internalFunctionContext, *input);
+    }
+
+    // Parse literals with Boost.JSON rather than coercing strings or numeric types.
+    boost::system::error_code error;
+    auto value = boost::json::parse(parameter, error);
+    return error ? std::nullopt : std::optional<boost::json::value>(std::move(value));
+}
+
 bool MantidsLang::checkConditionalOnJSON(const std::string &conditional, const boost::json::value &currentJsonContext, const Token &token, size_t depth)
 {
     size_t bracketStart = conditional.find('[');
@@ -231,8 +284,8 @@ void MantidsLang::processTokens(const boost::json::value &currentJsonContext, si
                 // Then: action = print_json
                 // and parameter: session.user
                 std::string action = token.tagName.substr(0, bracketPos);
-                size_t endBracket = token.tagName.rfind(']');
-                if (endBracket == std::string::npos || endBracket <= bracketPos)
+                size_t endBracket = findClosingBracket(token.tagName, bracketPos);
+                if (endBracket != token.tagName.size() - 1)
                 {
                     // Next Token
                     continue;
@@ -241,21 +294,14 @@ void MantidsLang::processTokens(const boost::json::value &currentJsonContext, si
                 std::string parameter = token.tagName.substr(bracketPos + 1, endBracket - bracketPos - 1);
                 boost::trim(parameter);
 
-                if (boost::starts_with(action, "print_"))
+                if (action == "print_json" || action == "print_htmlescaped" || action == "print_raw")
                 {
-                    // Resolve JSON path
-
-                    if (!boost::starts_with(parameter,"$"))
+                    auto value = evaluateParameter(parameter, currentJsonContext);
+                    if (!value)
                     {
-                        // Parameter should be in format: $json.path
                         continue;
                     }
-                    parameter = parameter.substr(1);
-
-                    Mantids30::DataFormat::JSON::Path path(parameter);
-                    const boost::json::value *valuePtr = path.resolve(currentJsonContext);
-                    boost::json::value value = (valuePtr != nullptr) ? *valuePtr : boost::json::value{};
-                    if (!printJSON(action, value))
+                    if (!printJSON(action, *value))
                     {
                         return;
                     }
@@ -282,6 +328,14 @@ void MantidsLang::processTokens(const boost::json::value &currentJsonContext, si
                     else if (action == "render")
                     {
                         MantidsLang parser(file, jsonContext, nullptr, apiCallback);
+                        // Rendered files retain the caller's native functions and borrowed context.
+                        const MantidsLang *owner = this;
+                        while (owner->parent != nullptr)
+                        {
+                            owner = owner->parent;
+                        }
+                        parser.internalFunctions = owner->internalFunctions;
+                        parser.internalFunctionContext = owner->internalFunctionContext;
                         if (!parser.streamTo(output))
                         {
                             return;

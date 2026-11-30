@@ -3,16 +3,96 @@
 #include <Mantids30/Core/Memory/streamable_null.h>
 #include <boost/algorithm/string/replace.hpp>
 #include <boost/algorithm/string/trim.hpp>
-#include <regex>
 
 using namespace Mantids30;
 using namespace Mantids30::Scripting;
 
-// {{ ... }} non greedy
-const std::regex &MantidsLang::tagRegex()
+bool MantidsLang::findTag(const std::string &text, size_t searchStart, size_t &tagStart, size_t &tagLength)
 {
-    static const std::regex r(R"(\{\{([^}]*?)\}\})");
-    return r;
+    tagStart = text.find("{{", searchStart);
+    if (tagStart == std::string::npos)
+    {
+        return false;
+    }
+
+    char quote = '\0';
+    size_t objectDepth = 0;
+    for (size_t pos = tagStart + 2; pos < text.size(); ++pos)
+    {
+        const char ch = text[pos];
+        if (quote != '\0')
+        {
+            if (ch == '\\')
+            {
+                // An escaped quote or backslash cannot terminate the string.
+                ++pos;
+            }
+            else if (ch == quote)
+            {
+                quote = '\0';
+            }
+        }
+        else if (ch == '"' || ch == '\'')
+        {
+            quote = ch;
+        }
+        else if (ch == '{')
+        {
+            ++objectDepth;
+        }
+        else if (ch == '}')
+        {
+            if (objectDepth != 0)
+            {
+                --objectDepth;
+            }
+            else if (pos + 1 < text.size() && text[pos + 1] == '}')
+            {
+                tagLength = pos + 2 - tagStart;
+                return true;
+            }
+        }
+    }
+
+    // Keep incomplete tags buffered until more source bytes arrive.
+    return false;
+}
+
+size_t MantidsLang::findClosingBracket(const std::string &text, size_t bracketStart)
+{
+    size_t depth = 0;
+    char quote = '\0';
+    for (size_t pos = bracketStart; pos < text.size(); ++pos)
+    {
+        const char ch = text[pos];
+        if (quote != '\0')
+        {
+            if (ch == '\\')
+            {
+                ++pos;
+            }
+            else if (ch == quote)
+            {
+                quote = '\0';
+            }
+        }
+        else if (ch == '"' || ch == '\'')
+        {
+            quote = ch;
+        }
+        else if (ch == '[')
+        {
+            ++depth;
+        }
+        else if (ch == ']')
+        {
+            if (--depth == 0)
+            {
+                return pos;
+            }
+        }
+    }
+    return std::string::npos;
 }
 
 std::string MantidsLang::trimCopy(const std::string &in)
@@ -36,7 +116,7 @@ std::string MantidsLang::extractCommandName(const std::string &tagName)
 
 MantidsLang::MantidsLang(const std::shared_ptr<Mantids30::Core::Memory::Streams::StreamableObject> &source, const std::shared_ptr<boost::json::value> &jsonContext, MantidsLang *parent, ApiCallback_t apiCallback)
     : source(source)
-    , jsonContext(jsonContext)
+    , jsonContext(jsonContext ? jsonContext : std::make_shared<boost::json::value>(boost::json::object{}))
     , parent(parent)
     , apiCallback(std::move(apiCallback))
 {
@@ -174,14 +254,13 @@ void MantidsLang::parseTagsFromBuffer()
     size_t searchPos = 0;
     bool bufferRewritten = false;
 
-    std::smatch match;
-    while (searchPos <= bufStr.size() && std::regex_search(bufStr.cbegin() + static_cast<long>(searchPos), bufStr.cend(), match, tagRegex()))
+    size_t matchPos = 0;
+    size_t matchLen = 0;
+    while (findTag(bufStr, searchPos, matchPos, matchLen))
     {
-        const size_t matchPos = searchPos + static_cast<size_t>(match.position(0));
-        const size_t matchLen = static_cast<size_t>(match.length(0));
         const size_t afterMatch = matchPos + matchLen;
 
-        const std::string tagContent = trimCopy(match[1].str());
+        const std::string tagContent = trimCopy(bufStr.substr(matchPos + 2, matchLen - 4));
         const std::string dataBefore = bufStr.substr(consumed, matchPos - consumed);
 
         if (!tagContent.empty() && tagContent[0] == '#')
