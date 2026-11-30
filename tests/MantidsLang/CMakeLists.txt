@@ -3,3 +3,10 @@ target_include_directories(mantidslang_dynamic_path_test PRIVATE ${CMAKE_SOURCE_
 target_link_libraries(mantidslang_dynamic_path_test PRIVATE Mantids30_Scripting_MantidsLang)
 add_test(NAME mantidslang_dynamic_path COMMAND mantidslang_dynamic_path_test)
 set_tests_properties(mantidslang_dynamic_path PROPERTIES TIMEOUT 20 LABELS "json;mantidslang")
+
+add_executable(mantidslang_internal_functions_test internal_functions_test.cpp)
+target_include_directories(mantidslang_internal_functions_test PRIVATE ${CMAKE_SOURCE_DIR})
+target_compile_definitions(mantidslang_internal_functions_test PRIVATE MANTIDSLANG_TEST_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+target_link_libraries(mantidslang_internal_functions_test PRIVATE Mantids30_Scripting_MantidsLang)
+add_test(NAME mantidslang_internal_functions COMMAND mantidslang_internal_functions_test)
+set_tests_properties(mantidslang_internal_functions PROPERTIES TIMEOUT 20 LABELS "json;mantidslang")
