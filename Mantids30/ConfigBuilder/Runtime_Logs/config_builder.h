@@ -17,10 +17,10 @@ public:
     static std::shared_ptr<Mantids30::Runtime::Logs::AppLog> createAppLog(const boost::property_tree::ptree &ptr, uint8_t logMode = static_cast<uint8_t>(Mantids30::Runtime::Logs::Mode::STANDARD));
     static std::shared_ptr<Mantids30::Runtime::Logs::RPCLog> createRPCLog(const boost::property_tree::ptree &ptr, uint8_t logMode = static_cast<uint8_t>(Mantids30::Runtime::Logs::Mode::STANDARD));
     /**
-     * @brief Create and start a web log, resolving variables in string options.
+     * @brief Create and start a web log, resolving variables before converting options.
      * @param appLog Application logger.
      * @param config Web server configuration.
-     * @param vars Variables substituted in web log string values.
+     * @param vars Variables substituted before converting web log values.
      * @return Configured web log.
      */
     static std::shared_ptr<Mantids30::Runtime::Logs::WebLog> createWebLog(const std::shared_ptr<Mantids30::Runtime::Logs::AppLog> &appLog, const boost::property_tree::ptree &config,

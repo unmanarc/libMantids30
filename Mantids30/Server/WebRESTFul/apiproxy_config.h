@@ -18,7 +18,7 @@ public:
      * @brief Creates proxy parameters from configuration without throwing parse errors.
      * @param log Optional application log for errors and configuration details.
      * @param config Proxy configuration block.
-     * @param vars Variables substituted in all proxy string values.
+     * @param vars Variables substituted before converting proxy values, excluding literal MatchExpression syntax.
      * @return Proxy parameters, or nullptr if configuration is invalid.
      */
     static std::shared_ptr<Mantids30::Server::WebRESTFul::APIProxyParameters> createAPIProxyParams(Mantids30::Runtime::Logs::AppLog *log, const boost::property_tree::ptree &config,

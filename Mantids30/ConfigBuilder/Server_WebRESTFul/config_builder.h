@@ -25,7 +25,7 @@ public:
      * @param serviceName Service name used in logs.
      * @param defaultResourcePath Default document root, also subject to variable substitution.
      * @param options REST_ENGINE_* configuration flags.
-     * @param vars Variables substituted in all configuration string values.
+     * @param vars Variables substituted in configuration values, excluding expressions and regex patterns.
      * @return Owning engine pointer, or nullptr on initialization failure.
      */
     static Mantids30::Server::WebRESTFul::Engine *createRESTfulEngine(const boost::property_tree::ptree &ptr, const std::shared_ptr<Mantids30::Runtime::Logs::AppLog> &log,

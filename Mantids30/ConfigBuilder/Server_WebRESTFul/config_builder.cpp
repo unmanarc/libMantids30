@@ -30,6 +30,16 @@ static std::set<std::string> parseCommaSeparatedString(const std::string &input)
     return result;
 }
 
+/** @brief Resolve each node once in a local configuration subtree before downstream parsing. */
+static void resolveConfigurationVariables(boost::property_tree::ptree &config, const std::map<std::string, std::string> &vars)
+{
+    config.data() = PropertyTree::get<std::string>(config, "", vars);
+    for (auto &option : config)
+    {
+        resolveConfigurationVariables(option.second, vars);
+    }
+}
+
 /** @brief Create a TCP or TLS listener according to its configuration and required transport options. */
 static std::shared_ptr<Mantids30::Network::Sockets::Socket_Stream> createListenerSocket(const boost::property_tree::ptree &listenerConfig, Mantids30::Runtime::Logs::AppLog *appLog,
                                                                                         const std::string &listenerName, uint64_t options, const std::map<std::string, std::string> &vars)
@@ -38,7 +48,7 @@ static std::shared_ptr<Mantids30::Network::Sockets::Socket_Stream> createListene
     using namespace Mantids30::Runtime::Logs;
 
     std::shared_ptr<Mantids30::Network::Sockets::Socket_Stream> sock;
-    std::string protocol = PropertyTree::getString(listenerConfig, "Protocol", "TCP", vars);
+    std::string protocol = PropertyTree::get<std::string>(listenerConfig, "Protocol", "TCP", vars);
 
     bool isTLS = (protocol == "TLS");
 
@@ -58,12 +68,12 @@ static std::shared_ptr<Mantids30::Network::Sockets::Socket_Stream> createListene
         std::shared_ptr<Mantids30::Network::Sockets::Socket_TLS> tlsSocket = std::make_shared<Mantids30::Network::Sockets::Socket_TLS>();
         tlsSocket->tlsKeys.setSecurityLevel(-1);
 
-        if (!tlsSocket->tlsKeys.loadPublicKeyFromPEMFile(PropertyTree::getString(listenerConfig, "TLS.CertFile", "snakeoil.crt", vars).c_str()))
+        if (!tlsSocket->tlsKeys.loadPublicKeyFromPEMFile(PropertyTree::get<std::string>(listenerConfig, "TLS.CertFile", "snakeoil.crt", vars).c_str()))
         {
             appLog->log0(__func__, LogLevel::CRITICAL, "Error creating listener %s: %s", listenerName.c_str(), "Bad TLS Public Key");
             return nullptr;
         }
-        if (!tlsSocket->tlsKeys.loadPrivateKeyFromPEMFile(PropertyTree::getString(listenerConfig, "TLS.KeyFile", "snakeoil.key", vars).c_str()))
+        if (!tlsSocket->tlsKeys.loadPrivateKeyFromPEMFile(PropertyTree::get<std::string>(listenerConfig, "TLS.KeyFile", "snakeoil.key", vars).c_str()))
         {
             appLog->log0(__func__, LogLevel::CRITICAL, "Error creating listener %s: %s", listenerName.c_str(), "Bad TLS Private Key");
             return nullptr;
@@ -75,7 +85,7 @@ static std::shared_ptr<Mantids30::Network::Sockets::Socket_Stream> createListene
         sock = std::make_shared<Mantids30::Network::Sockets::Socket_TCP>();
     }
 
-    sock->setUseIPv6(listenerConfig.get<bool>("UseIPv6", false));
+    sock->setUseIPv6(PropertyTree::get<bool>(listenerConfig, "UseIPv6", false, vars));
     return sock;
 }
 
@@ -103,8 +113,8 @@ Mantids30::Server::WebRESTFul::Engine *Mantids30::ConfigBuilder::Server_WebRESTF
         const std::string &listenerName = kv.first;
         const boost::property_tree::ptree &listenerConfig = kv.second;
 
-        uint16_t listenPort = listenerConfig.get<uint16_t>("ListenPort", 0);
-        std::string listenAddr = PropertyTree::getString(listenerConfig, "ListenAddr", "0.0.0.0", vars);
+        uint16_t listenPort = PropertyTree::get<uint16_t>(listenerConfig, "ListenPort", 0, vars);
+        std::string listenAddr = PropertyTree::get<std::string>(listenerConfig, "ListenAddr", "0.0.0.0", vars);
 
         std::shared_ptr<Mantids30::Network::Sockets::Socket_Stream> sock = createListenerSocket(listenerConfig, appLog.get(), listenerName, options, vars);
         if (!sock)
@@ -144,7 +154,7 @@ Mantids30::Server::WebRESTFul::Engine *Mantids30::ConfigBuilder::Server_WebRESTF
 
         appLog->log0(__func__, LogLevel::DEBUG, "[%p] %s service listeners configured", reinterpret_cast<void *>(webServer), serviceName.c_str());
 
-        std::string resourcesPath = PropertyTree::getString(config, "ResourcesPath", defaultResourcePath, vars);
+        std::string resourcesPath = PropertyTree::get<std::string>(config, "ResourcesPath", defaultResourcePath, vars);
         if ((options & REST_ENGINE_DISABLE_RESOURCES) == 0 || resourcesPath.empty())
         {
             appLog->log0(__func__, LogLevel::DEBUG, "[%p] Setting document root path to %s", reinterpret_cast<void *>(webServer), resourcesPath.c_str());
@@ -164,7 +174,7 @@ Mantids30::Server::WebRESTFul::Engine *Mantids30::ConfigBuilder::Server_WebRESTF
                 const std::string &mountPoint = dirPair.first;
                 const boost::property_tree::ptree &dirConfig = dirPair.second;
 
-                std::string path = PropertyTree::getString(dirConfig, "Path", "", vars);
+                std::string path = PropertyTree::get<std::string>(dirConfig, "Path", "", vars);
                 if (!path.empty())
                 {
                     appLog->log0(__func__, LogLevel::DEBUG, "[%p] Adding overlapped directory at %s -> %s", reinterpret_cast<void *>(webServer), mountPoint.c_str(), path.c_str());
@@ -182,7 +192,7 @@ Mantids30::Server::WebRESTFul::Engine *Mantids30::ConfigBuilder::Server_WebRESTF
         }
 
         // All the API will be accessible from this Origins...
-        std::string rawOrigins = PropertyTree::getString(config, "API.Origins", "", vars);
+        std::string rawOrigins = PropertyTree::get<std::string>(config, "API.Origins", "", vars);
 
         if (!rawOrigins.empty())
         {
@@ -196,13 +206,13 @@ Mantids30::Server::WebRESTFul::Engine *Mantids30::ConfigBuilder::Server_WebRESTF
         webServer->config.permittedAPIOrigins = parseCommaSeparatedString(rawOrigins);
 
         // All the API will be accessible from this Origins...
-        std::string loginCallbackAPIEndpointName = PropertyTree::getString(config, "Login.CallbackEndpointName", "callback", vars);
+        std::string loginCallbackAPIEndpointName = PropertyTree::get<std::string>(config, "Login.CallbackEndpointName", "callback", vars);
         appLog->log0(__func__, LogLevel::DEBUG, "[%p] Setting API Login callback endpoint name to /api/v1/%s", reinterpret_cast<void *>(webServer), loginCallbackAPIEndpointName.c_str());
         webServer->config.loginCallbackAPIEndpointName = loginCallbackAPIEndpointName;
 
         // The login can be made from this origins (will receive)
         // Set the permitted origin (login IAM location Origin)
-        std::string loginOrigins = PropertyTree::getString(config, "Login.Origins", "", vars);
+        std::string loginOrigins = PropertyTree::get<std::string>(config, "Login.Origins", "", vars);
 
         if (loginOrigins.empty())
         {
@@ -213,17 +223,17 @@ Mantids30::Server::WebRESTFul::Engine *Mantids30::ConfigBuilder::Server_WebRESTF
             appLog->log0(__func__, LogLevel::DEBUG, "[%p] Setting permitted login origins from %s", reinterpret_cast<void *>(webServer), loginOrigins.c_str());
         }
 
-        webServer->config.debugResourceFilter = config.get<bool>("ResourcesFilter.Debug", false);
+        webServer->config.debugResourceFilter = PropertyTree::get<bool>(config, "ResourcesFilter.Debug", false, vars);
 
         webServer->config.permittedLoginOrigins = parseCommaSeparatedString(loginOrigins);
 
         // Set the login redirect on 404:
-        std::string redirectPathOn404 = PropertyTree::getString(config, "RedirectPathOn404", "", vars);
+        std::string redirectPathOn404 = PropertyTree::get<std::string>(config, "RedirectPathOn404", "", vars);
         appLog->log0(__func__, LogLevel::DEBUG, "[%p] Setting login redirect path on 404 to %s", reinterpret_cast<void *>(webServer), redirectPathOn404.c_str());
         webServer->config.redirectPathOn404 = redirectPathOn404;
 
         // Set the login IAM location:
-        std::string loginRedirectURL = PropertyTree::getString(config, "Login.RedirectURL", "/login", vars);
+        std::string loginRedirectURL = PropertyTree::get<std::string>(config, "Login.RedirectURL", "/login", vars);
         appLog->log0(__func__, LogLevel::DEBUG, "[%p] Setting default login redirect URL to %s", reinterpret_cast<void *>(webServer), loginRedirectURL.c_str());
         webServer->config.defaultLoginRedirect = loginRedirectURL;
 
@@ -245,30 +255,34 @@ Mantids30::Server::WebRESTFul::Engine *Mantids30::ConfigBuilder::Server_WebRESTF
         webServer->callbacks.onClientAcceptTimeoutOccurred = handleClientAcceptTimeoutOccurred;
         webServer->callbacks.onClientConnectionLimitPerIPReached = handleClientConnectionLimitPerIPReached;
 
-        bool bTranslateTextMessagesToJSON = config.get<bool>("WebSockets.TranslateTextMessagesToJSON", true);
+        bool bTranslateTextMessagesToJSON = PropertyTree::get<bool>(config, "WebSockets.TranslateTextMessagesToJSON", true, vars);
         webServer->config.webSockets.translateWebSocketTextMessagesToJSON = bTranslateTextMessagesToJSON;
 
-        bool bSendWebSocketSessionIDAtConnection = config.get<bool>("WebSockets.SendWebSocketSessionIDAtConnection", true);
+        bool bSendWebSocketSessionIDAtConnection = PropertyTree::get<bool>(config, "WebSockets.SendWebSocketSessionIDAtConnection", true, vars);
         webServer->config.webSockets.sendWebSocketSessionIDAtConnection = bSendWebSocketSessionIDAtConnection;
 
-        size_t bMaxSubscriptionTopicsPerConnection = config.get<size_t>("WebSockets.MaxSubscriptionTopicsPerConnection", 64);
+        size_t bMaxSubscriptionTopicsPerConnection = PropertyTree::get<size_t>(config, "WebSockets.MaxSubscriptionTopicsPerConnection", 64, vars);
         webServer->config.webSockets.maxSubscriptionTopicsPerConnection = bMaxSubscriptionTopicsPerConnection;
 
-        size_t bMaxConnectionsPerUserPerEndpoint = config.get<size_t>("WebSockets.MaxConnectionsPerUserPerEndpoint", 64);
+        size_t bMaxConnectionsPerUserPerEndpoint = PropertyTree::get<size_t>(config, "WebSockets.MaxConnectionsPerUserPerEndpoint", 64, vars);
         webServer->config.webSockets.maxConnectionsPerUserPerEndpoint = bMaxConnectionsPerUserPerEndpoint;
 
         // Use a thread pool or multi-threading based on configuration
-        bool useThreadPool = config.get<bool>("Threads.UseThreadPool", false);
+        bool useThreadPool = PropertyTree::get<bool>(config, "Threads.UseThreadPool", false, vars);
 
         appLog->log0(__func__, LogLevel::DEBUG, "[%p] Using %s", reinterpret_cast<void *>(webServer), useThreadPool ? "thread pool" : "multi-threading");
 
+        // Resolve a local copy before acceptors parse their typed thread settings.
+        auto threadConfig = config.get_child("Threads");
+        resolveConfigurationVariables(threadConfig, vars);
+
         if (useThreadPool)
         {
-            webServer->setAcceptPoolThreaded(listenerSockets, config.get_child("Threads"));
+            webServer->setAcceptPoolThreaded(listenerSockets, threadConfig);
         }
         else
         {
-            webServer->setAcceptMultiThreaded(listenerSockets, config.get_child("Threads"));
+            webServer->setAcceptMultiThreaded(listenerSockets, threadConfig);
         }
 
         // WebServer Extras:
@@ -304,7 +318,7 @@ Mantids30::Server::WebRESTFul::Engine *Mantids30::ConfigBuilder::Server_WebRESTF
             for (const auto &redirection : config.get_child("Redirections"))
             {
                 std::string path = redirection.first;
-                std::string url = PropertyTree::getString(redirection.second, "", "/", vars);
+                std::string url = PropertyTree::get<std::string>(redirection.second, "", "/", vars);
 
                 appLog->log0(__func__, LogLevel::INFO, "[%p] Loading transparent redirection to path '%s' for URL '%s'", reinterpret_cast<void *>(webServer), path.c_str(), url.c_str());
 

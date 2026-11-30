@@ -51,13 +51,12 @@ std::shared_ptr<APIProxyParameters> APIProxyConfig::createAPIProxyParams(Mantids
             return true;
         }
         using Value = std::decay_t<decltype(destination)>;
-        if constexpr (std::is_same_v<Value, std::string>)
+        try
         {
-            destination = PropertyTree::getString(*node, "", destination, vars);
+            destination = PropertyTree::get<Value>(*node, "", vars);
             return true;
         }
-        const auto value = node->get_value_optional<Value>();
-        if (!value)
+        catch (const boost::property_tree::ptree_bad_data &)
         {
             if (log)
             {
@@ -65,12 +64,11 @@ std::shared_ptr<APIProxyParameters> APIProxyConfig::createAPIProxyParams(Mantids
             }
             return false;
         }
-        destination = *value;
-        return true;
     };
 
     if (const auto expression = config.get_child_optional("MatchExpression"))
     {
+        // Expressions and regex patterns own their syntax; percent sequences must remain literal.
         params->matchExpression = std::make_shared<RequestMatchExpression>(expression->data());
         if (!params->matchExpression->isCompiled())
         {
@@ -122,7 +120,7 @@ void APIProxyConfig::parseExtraHeaders(Mantids30::Runtime::Logs::AppLog *log, co
     //   log->log0(__func__, Mantids30::Runtime::Logs::LogLevel::DEBUG, "Starting to parse extra headers.");
     for (const auto &pair : headersTree)
     {
-        extraHeaders[pair.first] = PropertyTree::getString(pair.second, "", "", vars);
+        extraHeaders[pair.first] = PropertyTree::get<std::string>(pair.second, "", "", vars);
         // Expose vars:
         //log->log0(__func__, Mantids30::Runtime::Logs::LogLevel::DEBUG, "Parsed header: %s=%s", pair.first.c_str(), extraHeaders[pair.first].c_str());
         // Don't expose:
