@@ -68,9 +68,10 @@ Use those exact forms: self-closing action names touch `[`, whereas block names
 are separated from `[` by whitespace. JSON paths start with `$`. Include paths
 are literal filenames and do **not** start with `$`.
 
-The tokenizer scans `{{ ... }}` with a non-greedy expression excluding `}` inside
-the tag body. This is not a JavaScript or general JSON parser. Do not invent
-object literals, assignments, functions, template inheritance or `else` tags.
+The tokenizer scans `{{ ... }}` while respecting quoted strings and JSON object
+braces. Output arguments support JSON paths, JSON literals and registered native
+function calls. Assignments, template-defined functions, template inheritance
+and `else` tags are not supported.
 Invalid tags/missing values can produce empty output without a browser error;
 inspect the rendered HTTP response when debugging.
 
@@ -160,6 +161,63 @@ out-of-range indices, malformed paths and selector nesting beyond 64 levels
 resolve as missing. Output commands retain their usual behavior: `print_raw`
 and `print_htmlescaped` print nothing for missing values; `print_json` prints
 `null`.
+
+### Internal functions
+
+Register native callbacks on the parser before calling `streamTo()`:
+
+```cpp
+using json = boost::json::value;
+using Mantids30::Scripting::MantidsLang;
+
+/** @brief Return the typed input unchanged. */
+json echo(void *ptr, const json &input)
+{
+    (void)ptr;
+    return input;
+}
+
+// Inside the application's rendering function:
+MantidsLang parser(source, jsonContext);
+parser.internalFunctions["echo"] = echo;
+parser.internalFunctionContext = applicationContext;
+parser.streamTo(output);
+```
+
+`internalFunctions` is a `std::map<std::string, InternalFunction_t>`, where
+`InternalFunction_t` is `std::function<json(void *, const json &)>`.
+`internalFunctionContext` defaults to `nullptr` and is passed to every callback.
+It is borrowed: keep the pointed-to data alive until rendering finishes.
+Callbacks can also capture their own per-function state in a lambda.
+
+Call a registered function with `&name[argument]` inside an output command:
+
+```html
+{{#print_htmlescaped[&echo[$computerip]]!}}
+{{#print_json[&echo["my data"]]!}}
+{{#print_json[&echo[{"enabled":true,"items":[1,2]}]]!}}
+{{#print_json[&echo[$computerdescription[$computerip]]]!}}
+```
+
+A `$` argument resolves against the current language context, including loop
+variables and dynamic selectors. The callback receives the actual JSON value,
+not a serialized string. Missing paths supply JSON `null`. Other arguments are
+parsed as JSON literals: strings, numbers, booleans, null, arrays or objects.
+Use double quotes for string literals; `"$computerip"` remains literal text.
+Variables inside a JSON literal are not interpolated.
+
+The return value follows the selected output command's usual conversion and
+escaping rules. Nested calls such as `&outer[&inner[$payload]]` are supported up
+to 64 calls. Within a complete tag, empty arguments, invalid JSON, malformed
+calls, unknown names and empty callbacks skip that output command without
+invoking the affected call. Incomplete tags can remain literal template text.
+Callback exceptions propagate to the caller.
+
+Nested blocks and `render` files retain the registry and callback context.
+Rendered files still use the root JSON context as described above. These calls
+are output expressions; they are not JSONExprEval condition operands or
+`foreach` collection expressions. Output commands also accept JSON literals
+directly, for example `{{#print_json[{"enabled":true}]!}}`.
 
 ### Iteration
 
