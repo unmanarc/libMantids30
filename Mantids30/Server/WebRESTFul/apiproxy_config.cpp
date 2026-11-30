@@ -1,4 +1,5 @@
 #include "apiproxy_config.h"
+#include <Mantids30/Core/Helpers/propertytree.h>
 #include <boost/algorithm/string/split.hpp>
 #include <boost/algorithm/string/classification.hpp>
 #include <boost/property_tree/ptree.hpp>
@@ -10,6 +11,7 @@
 
 using namespace Mantids30::Server::WebRESTFul;
 using namespace Mantids30;
+using Mantids30::Core::Helpers::PropertyTree;
 
 /*
 Config example:
@@ -41,7 +43,7 @@ std::shared_ptr<APIProxyParameters> APIProxyConfig::createAPIProxyParams(Mantids
     std::shared_ptr<APIProxyParameters> params = std::make_shared<APIProxyParameters>();
 
     // Typed reads distinguish missing options from invalid configured values.
-    const auto readOption = [log](const boost::property_tree::ptree &tree, const std::string &name, auto &destination)
+    const auto readOption = [log, &vars](const boost::property_tree::ptree &tree, const std::string &name, auto &destination)
     {
         const auto node = tree.get_child_optional(name);
         if (!node)
@@ -49,6 +51,11 @@ std::shared_ptr<APIProxyParameters> APIProxyConfig::createAPIProxyParams(Mantids
             return true;
         }
         using Value = std::decay_t<decltype(destination)>;
+        if constexpr (std::is_same_v<Value, std::string>)
+        {
+            destination = PropertyTree::getString(*node, "", destination, vars);
+            return true;
+        }
         const auto value = node->get_value_optional<Value>();
         if (!value)
         {
@@ -115,21 +122,7 @@ void APIProxyConfig::parseExtraHeaders(Mantids30::Runtime::Logs::AppLog *log, co
     //   log->log0(__func__, Mantids30::Runtime::Logs::LogLevel::DEBUG, "Starting to parse extra headers.");
     for (const auto &pair : headersTree)
     {
-        std::string value = pair.second.data();
-
-        // Replace %VARIABLE% with the corresponding value from vars
-        for (const auto &varPair : vars)
-        {
-            const std::string varPlaceholder = "%" + varPair.first + "%";
-            size_t pos = 0;
-            while ((pos = value.find(varPlaceholder, pos)) != std::string::npos)
-            {
-                value.replace(pos, varPlaceholder.length(), varPair.second);
-                pos += varPair.second.length(); // Move past the replaced text
-            }
-        }
-
-        extraHeaders[pair.first] = value;
+        extraHeaders[pair.first] = PropertyTree::getString(pair.second, "", "", vars);
         // Expose vars:
         //log->log0(__func__, Mantids30::Runtime::Logs::LogLevel::DEBUG, "Parsed header: %s=%s", pair.first.c_str(), extraHeaders[pair.first].c_str());
         // Don't expose:

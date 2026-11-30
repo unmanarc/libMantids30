@@ -1,8 +1,11 @@
 #include "config_builder.h"
 
+#include <Mantids30/Core/Helpers/propertytree.h>
+
 #include <memory>
 
 using namespace Mantids30;
+using Mantids30::Core::Helpers::PropertyTree;
 std::shared_ptr<Mantids30::Runtime::Logs::AppLog> Mantids30::ConfigBuilder::Runtime_Logs::Builder::createAppLog(const boost::property_tree::ptree &ptr, uint8_t logMode)
 {
     if (ptr.get<bool>("Logs.ToSyslog", true))
@@ -55,12 +58,13 @@ std::shared_ptr<Mantids30::Runtime::Logs::AppLog> Mantids30::ConfigBuilder::Runt
     return initLog;
 }
 
-std::shared_ptr<Mantids30::Runtime::Logs::WebLog> Mantids30::ConfigBuilder::Runtime_Logs::Builder::createWebLog(const std::shared_ptr<Mantids30::Runtime::Logs::AppLog> &appLog, const boost::property_tree::ptree &config)
+std::shared_ptr<Mantids30::Runtime::Logs::WebLog> Mantids30::ConfigBuilder::Runtime_Logs::Builder::createWebLog(const std::shared_ptr<Mantids30::Runtime::Logs::AppLog> &appLog, const boost::property_tree::ptree &config,
+                                                                                                    const std::map<std::string, std::string> &vars)
 {
     std::shared_ptr<Mantids30::Runtime::Logs::WebLog> log = std::make_shared<Mantids30::Runtime::Logs::WebLog>();
     log->config.appLog = appLog;
-    log->config.logDirectory = config.get<std::string>("Logs.Dir", "/var/log");
-    log->config.logFile = config.get<std::string>("Logs.File", "web.log");
+    log->config.logDirectory = PropertyTree::getString(config, "Logs.Dir", "/var/log", vars);
+    log->config.logFile = PropertyTree::getString(config, "Logs.File", "web.log", vars);
     log->config.createDir = config.get<bool>("Logs.CreateDir", false);
     log->config.maxBackups = config.get<unsigned int>("Logs.MaxBackups", 5);
     log->config.rotateCheckOnStartup = config.get<bool>("Logs.RotateOnStartup", true);
@@ -71,50 +75,50 @@ std::shared_ptr<Mantids30::Runtime::Logs::WebLog> Mantids30::ConfigBuilder::Runt
     log->config.useThreadedQueue = config.get<bool>("Logs.UseThreadedQueue", true);
 
     // Handle rotation schedule
-    boost::optional<std::string> minuteStr = config.get_optional<std::string>("Logs.RotateSchedule.Minute");
-    if (minuteStr && *minuteStr != "*")
+    const std::string minuteStr = PropertyTree::getString(config, "Logs.RotateSchedule.Minute", "*", vars);
+    if (minuteStr != "*")
     {
-        log->config.rotationSchedule.minute = std::make_optional(static_cast<uint32_t>(std::stoul(*minuteStr)));
+        log->config.rotationSchedule.minute = std::make_optional(static_cast<uint32_t>(std::stoul(minuteStr)));
     }
     else
     {
         log->config.rotationSchedule.minute = std::nullopt;
     }
 
-    boost::optional<std::string> hourStr = config.get_optional<std::string>("Logs.RotateSchedule.Hour");
-    if (hourStr && *hourStr != "*")
+    const std::string hourStr = PropertyTree::getString(config, "Logs.RotateSchedule.Hour", "*", vars);
+    if (hourStr != "*")
     {
-        log->config.rotationSchedule.hour = std::make_optional(static_cast<uint32_t>(std::stoul(*hourStr)));
+        log->config.rotationSchedule.hour = std::make_optional(static_cast<uint32_t>(std::stoul(hourStr)));
     }
     else
     {
         log->config.rotationSchedule.hour = std::nullopt;
     }
 
-    boost::optional<std::string> dayOfWeekStr = config.get_optional<std::string>("Logs.RotateSchedule.DayOfWeek");
-    if (dayOfWeekStr && *dayOfWeekStr != "*")
+    const std::string dayOfWeekStr = PropertyTree::getString(config, "Logs.RotateSchedule.DayOfWeek", "*", vars);
+    if (dayOfWeekStr != "*")
     {
-        log->config.rotationSchedule.dayOfWeek = std::make_optional(static_cast<uint32_t>(std::stoul(*dayOfWeekStr)));
+        log->config.rotationSchedule.dayOfWeek = std::make_optional(static_cast<uint32_t>(std::stoul(dayOfWeekStr)));
     }
     else
     {
         log->config.rotationSchedule.dayOfWeek = std::nullopt;
     }
 
-    boost::optional<std::string> dayOfMonthStr = config.get_optional<std::string>("Logs.RotateSchedule.DayOfMonth");
-    if (dayOfMonthStr && *dayOfMonthStr != "*")
+    const std::string dayOfMonthStr = PropertyTree::getString(config, "Logs.RotateSchedule.DayOfMonth", "*", vars);
+    if (dayOfMonthStr != "*")
     {
-        log->config.rotationSchedule.dayOfMonth = std::make_optional(static_cast<uint32_t>(std::stoul(*dayOfMonthStr)));
+        log->config.rotationSchedule.dayOfMonth = std::make_optional(static_cast<uint32_t>(std::stoul(dayOfMonthStr)));
     }
     else
     {
         log->config.rotationSchedule.dayOfMonth = std::nullopt;
     }
 
-    boost::optional<std::string> monthStr = config.get_optional<std::string>("Logs.RotateSchedule.Month");
-    if (monthStr && *monthStr != "*")
+    const std::string monthStr = PropertyTree::getString(config, "Logs.RotateSchedule.Month", "*", vars);
+    if (monthStr != "*")
     {
-        log->config.rotationSchedule.month = std::make_optional(static_cast<uint32_t>(std::stoul(*monthStr)));
+        log->config.rotationSchedule.month = std::make_optional(static_cast<uint32_t>(std::stoul(monthStr)));
     }
     else
     {
@@ -122,11 +126,11 @@ std::shared_ptr<Mantids30::Runtime::Logs::WebLog> Mantids30::ConfigBuilder::Runt
     }
 
     // Handle max file size
-    std::string maxFileSizeStr = config.get<std::string>("Logs.MaxFileSize", "100Mb");
+    std::string maxFileSizeStr = PropertyTree::getString(config, "Logs.MaxFileSize", "100Mb", vars);
     log->config.setMaxFileSize(maxFileSizeStr);
 
     // Handle log format
-    std::string logFormatStr = config.get<std::string>("Logs.LogFormat", "JSON");
+    std::string logFormatStr = PropertyTree::getString(config, "Logs.LogFormat", "JSON", vars);
     log->config.setLogFormat(logFormatStr);
 
     log->start();

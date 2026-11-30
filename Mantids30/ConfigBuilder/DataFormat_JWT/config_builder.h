@@ -18,6 +18,7 @@ public:
      * @param log Application logger
      * @param ptr Configuration property tree
      * @param configClassName Configuration class name prefix
+     * @param vars Variables substituted in algorithm and key file strings
      * @return JWT signer instance or nullptr on failure
      */
     static std::shared_ptr<Mantids30::DataFormat::JWT> createJWTSigner(Mantids30::Runtime::Logs::AppLog *log, const boost::property_tree::ptree &ptr, const std::string &configClassName,
@@ -28,6 +29,7 @@ public:
      * @param log Application logger
      * @param ptr Configuration property tree
      * @param configClassName Configuration class name prefix
+     * @param vars Variables substituted in algorithm and key file strings
      * @return JWT validator instance or nullptr on failure
      */
     static std::shared_ptr<Mantids30::DataFormat::JWT> createJWTValidator(Mantids30::Runtime::Logs::AppLog *log, const boost::property_tree::ptree &ptr, const std::string &configClassName,

@@ -1,5 +1,7 @@
 #include "config_builder.h"
 
+#include <Mantids30/Core/Helpers/propertytree.h>
+
 #include <Mantids30/ConfigBuilder/Runtime_Logs/config_builder.h>
 #include <Mantids30/ConfigBuilder/DataFormat_JWT/config_builder.h>
 #include <Mantids30/Server/WebRESTFul/apiproxy_config.h>
@@ -13,6 +15,7 @@
 #include <memory>
 
 using namespace Mantids30;
+using Mantids30::Core::Helpers::PropertyTree;
 using namespace Mantids30::Network;
 using namespace Mantids30::Runtime::Logs;
 
@@ -29,13 +32,13 @@ static std::set<std::string> parseCommaSeparatedString(const std::string &input)
 
 /** @brief Create a TCP or TLS listener according to its configuration and required transport options. */
 static std::shared_ptr<Mantids30::Network::Sockets::Socket_Stream> createListenerSocket(const boost::property_tree::ptree &listenerConfig, Mantids30::Runtime::Logs::AppLog *appLog,
-                                                                                        const std::string &listenerName, uint64_t options)
+                                                                                        const std::string &listenerName, uint64_t options, const std::map<std::string, std::string> &vars)
 {
     using namespace Mantids30::Network;
     using namespace Mantids30::Runtime::Logs;
 
     std::shared_ptr<Mantids30::Network::Sockets::Socket_Stream> sock;
-    std::string protocol = listenerConfig.get<std::string>("Protocol", "TCP");
+    std::string protocol = PropertyTree::getString(listenerConfig, "Protocol", "TCP", vars);
 
     bool isTLS = (protocol == "TLS");
 
@@ -55,12 +58,12 @@ static std::shared_ptr<Mantids30::Network::Sockets::Socket_Stream> createListene
         std::shared_ptr<Mantids30::Network::Sockets::Socket_TLS> tlsSocket = std::make_shared<Mantids30::Network::Sockets::Socket_TLS>();
         tlsSocket->tlsKeys.setSecurityLevel(-1);
 
-        if (!tlsSocket->tlsKeys.loadPublicKeyFromPEMFile(listenerConfig.get<std::string>("TLS.CertFile", "snakeoil.crt").c_str()))
+        if (!tlsSocket->tlsKeys.loadPublicKeyFromPEMFile(PropertyTree::getString(listenerConfig, "TLS.CertFile", "snakeoil.crt", vars).c_str()))
         {
             appLog->log0(__func__, LogLevel::CRITICAL, "Error creating listener %s: %s", listenerName.c_str(), "Bad TLS Public Key");
             return nullptr;
         }
-        if (!tlsSocket->tlsKeys.loadPrivateKeyFromPEMFile(listenerConfig.get<std::string>("TLS.KeyFile", "snakeoil.key").c_str()))
+        if (!tlsSocket->tlsKeys.loadPrivateKeyFromPEMFile(PropertyTree::getString(listenerConfig, "TLS.KeyFile", "snakeoil.key", vars).c_str()))
         {
             appLog->log0(__func__, LogLevel::CRITICAL, "Error creating listener %s: %s", listenerName.c_str(), "Bad TLS Private Key");
             return nullptr;
@@ -101,9 +104,9 @@ Mantids30::Server::WebRESTFul::Engine *Mantids30::ConfigBuilder::Server_WebRESTF
         const boost::property_tree::ptree &listenerConfig = kv.second;
 
         uint16_t listenPort = listenerConfig.get<uint16_t>("ListenPort", 0);
-        std::string listenAddr = listenerConfig.get<std::string>("ListenAddr", "0.0.0.0");
+        std::string listenAddr = PropertyTree::getString(listenerConfig, "ListenAddr", "0.0.0.0", vars);
 
-        std::shared_ptr<Mantids30::Network::Sockets::Socket_Stream> sock = createListenerSocket(listenerConfig, appLog.get(), listenerName, options);
+        std::shared_ptr<Mantids30::Network::Sockets::Socket_Stream> sock = createListenerSocket(listenerConfig, appLog.get(), listenerName, options, vars);
         if (!sock)
         {
             return nullptr;
@@ -137,11 +140,11 @@ Mantids30::Server::WebRESTFul::Engine *Mantids30::ConfigBuilder::Server_WebRESTF
         // Setup the RPC Log:
         webServer->config.rpcLog = rpcLog;
         // Setup the WEB Log:
-        webServer->config.webLog = Mantids30::ConfigBuilder::Runtime_Logs::Builder::createWebLog(appLog, config);
+        webServer->config.webLog = Mantids30::ConfigBuilder::Runtime_Logs::Builder::createWebLog(appLog, config, vars);
 
         appLog->log0(__func__, LogLevel::DEBUG, "[%p] %s service listeners configured", reinterpret_cast<void *>(webServer), serviceName.c_str());
 
-        std::string resourcesPath = config.get<std::string>("ResourcesPath", defaultResourcePath);
+        std::string resourcesPath = PropertyTree::getString(config, "ResourcesPath", defaultResourcePath, vars);
         if ((options & REST_ENGINE_DISABLE_RESOURCES) == 0 || resourcesPath.empty())
         {
             appLog->log0(__func__, LogLevel::DEBUG, "[%p] Setting document root path to %s", reinterpret_cast<void *>(webServer), resourcesPath.c_str());
@@ -161,7 +164,7 @@ Mantids30::Server::WebRESTFul::Engine *Mantids30::ConfigBuilder::Server_WebRESTF
                 const std::string &mountPoint = dirPair.first;
                 const boost::property_tree::ptree &dirConfig = dirPair.second;
 
-                std::string path = dirConfig.get<std::string>("Path", "");
+                std::string path = PropertyTree::getString(dirConfig, "Path", "", vars);
                 if (!path.empty())
                 {
                     appLog->log0(__func__, LogLevel::DEBUG, "[%p] Adding overlapped directory at %s -> %s", reinterpret_cast<void *>(webServer), mountPoint.c_str(), path.c_str());
@@ -179,7 +182,7 @@ Mantids30::Server::WebRESTFul::Engine *Mantids30::ConfigBuilder::Server_WebRESTF
         }
 
         // All the API will be accessible from this Origins...
-        std::string rawOrigins = config.get<std::string>("API.Origins", "");
+        std::string rawOrigins = PropertyTree::getString(config, "API.Origins", "", vars);
 
         if (!rawOrigins.empty())
         {
@@ -193,13 +196,13 @@ Mantids30::Server::WebRESTFul::Engine *Mantids30::ConfigBuilder::Server_WebRESTF
         webServer->config.permittedAPIOrigins = parseCommaSeparatedString(rawOrigins);
 
         // All the API will be accessible from this Origins...
-        std::string loginCallbackAPIEndpointName = config.get<std::string>("Login.CallbackEndpointName", "callback");
+        std::string loginCallbackAPIEndpointName = PropertyTree::getString(config, "Login.CallbackEndpointName", "callback", vars);
         appLog->log0(__func__, LogLevel::DEBUG, "[%p] Setting API Login callback endpoint name to /api/v1/%s", reinterpret_cast<void *>(webServer), loginCallbackAPIEndpointName.c_str());
         webServer->config.loginCallbackAPIEndpointName = loginCallbackAPIEndpointName;
 
         // The login can be made from this origins (will receive)
         // Set the permitted origin (login IAM location Origin)
-        std::string loginOrigins = config.get<std::string>("Login.Origins", "");
+        std::string loginOrigins = PropertyTree::getString(config, "Login.Origins", "", vars);
 
         if (loginOrigins.empty())
         {
@@ -215,12 +218,12 @@ Mantids30::Server::WebRESTFul::Engine *Mantids30::ConfigBuilder::Server_WebRESTF
         webServer->config.permittedLoginOrigins = parseCommaSeparatedString(loginOrigins);
 
         // Set the login redirect on 404:
-        std::string redirectPathOn404 = config.get<std::string>("RedirectPathOn404", "");
+        std::string redirectPathOn404 = PropertyTree::getString(config, "RedirectPathOn404", "", vars);
         appLog->log0(__func__, LogLevel::DEBUG, "[%p] Setting login redirect path on 404 to %s", reinterpret_cast<void *>(webServer), redirectPathOn404.c_str());
         webServer->config.redirectPathOn404 = redirectPathOn404;
 
         // Set the login IAM location:
-        std::string loginRedirectURL = config.get<std::string>("Login.RedirectURL", "/login");
+        std::string loginRedirectURL = PropertyTree::getString(config, "Login.RedirectURL", "/login", vars);
         appLog->log0(__func__, LogLevel::DEBUG, "[%p] Setting default login redirect URL to %s", reinterpret_cast<void *>(webServer), loginRedirectURL.c_str());
         webServer->config.defaultLoginRedirect = loginRedirectURL;
 
@@ -301,7 +304,7 @@ Mantids30::Server::WebRESTFul::Engine *Mantids30::ConfigBuilder::Server_WebRESTF
             for (const auto &redirection : config.get_child("Redirections"))
             {
                 std::string path = redirection.first;
-                std::string url = redirection.second.get_value<std::string>("/");
+                std::string url = PropertyTree::getString(redirection.second, "", "/", vars);
 
                 appLog->log0(__func__, LogLevel::INFO, "[%p] Loading transparent redirection to path '%s' for URL '%s'", reinterpret_cast<void *>(webServer), path.c_str(), url.c_str());
 

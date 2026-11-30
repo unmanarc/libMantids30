@@ -5,6 +5,7 @@
 #include <Mantids30/DataFormat/JWT/jwt.h>
 
 #include <Mantids30/Core/Helpers/file.h>
+#include <Mantids30/Core/Helpers/propertytree.h>
 #include <Mantids30/Core/Helpers/random.h>
 #include <Mantids30/Runtime/Logs/loglevels.h>
 
@@ -21,11 +22,12 @@
 #include <optional>
 
 using namespace Mantids30;
+using Mantids30::Core::Helpers::PropertyTree;
 using namespace Mantids30::ConfigBuilder::DataFormat_JWT;
 
-std::shared_ptr<Mantids30::DataFormat::JWT> Mantids30::ConfigBuilder::DataFormat_JWT::Builder::createJWTSigner(Mantids30::Runtime::Logs::AppLog *log, const boost::property_tree::ptree &ptr, const std::string &configClassName, const std::map<std::string, std::string> &)
+std::shared_ptr<Mantids30::DataFormat::JWT> Mantids30::ConfigBuilder::DataFormat_JWT::Builder::createJWTSigner(Mantids30::Runtime::Logs::AppLog *log, const boost::property_tree::ptree &ptr, const std::string &configClassName, const std::map<std::string, std::string> &vars)
 {
-    const auto algorithmName = ptr.get<std::string>(configClassName + ".Algorithm", "HS256");
+    const auto algorithmName = PropertyTree::getString(ptr, configClassName + ".Algorithm", "HS256", vars);
     const bool createIfNotPresent = ptr.get<bool>(configClassName + ".CreateIfNotPresent", true);
     if (!validateAlgorithm(log, algorithmName))
     {
@@ -34,12 +36,12 @@ std::shared_ptr<Mantids30::DataFormat::JWT> Mantids30::ConfigBuilder::DataFormat
     DataFormat::JWT::AlgorithmDetails algorithmDetails(algorithmName.c_str());
     if (algorithmDetails.isUsingHMAC)
     {
-        const auto secret = loadHMACSecret(log, ptr.get<std::string>(configClassName + ".HMACSecretFile", "jwt/jwt_secret.key"), createIfNotPresent);
+        const auto secret = loadHMACSecret(log, PropertyTree::getString(ptr, configClassName + ".HMACSecretFile", "jwt/jwt_secret.key", vars), createIfNotPresent);
         return createHMACJWT(log, algorithmDetails, secret, "signing");
     }
     const auto privateKey = loadRSAPrivateKey(log,
-        ptr.get<std::string>(configClassName + ".PrivateKeyFile", "jwt.key"),
-        ptr.get<std::string>(configClassName + ".PublicKeyFile", "jwt.pub"),
+        PropertyTree::getString(ptr, configClassName + ".PrivateKeyFile", "jwt.key", vars),
+        PropertyTree::getString(ptr, configClassName + ".PublicKeyFile", "jwt.pub", vars),
         createIfNotPresent, ptr.get<uint16_t>(configClassName + ".CreateRSASize", 4096));
     if (privateKey.empty())
     {
@@ -51,9 +53,9 @@ std::shared_ptr<Mantids30::DataFormat::JWT> Mantids30::ConfigBuilder::DataFormat
 }
 
 std::shared_ptr<Mantids30::DataFormat::JWT> Mantids30::ConfigBuilder::DataFormat_JWT::Builder::createJWTValidator(Mantids30::Runtime::Logs::AppLog *log, const boost::property_tree::ptree &ptr, const std::string &configClassName,
-                                                                                           const std::map<std::string, std::string> &)
+                                                                                           const std::map<std::string, std::string> &vars)
 {
-    const auto algorithmName = ptr.get<std::string>(configClassName + ".Algorithm", "HS256");
+    const auto algorithmName = PropertyTree::getString(ptr, configClassName + ".Algorithm", "HS256", vars);
     const bool createIfNotPresent = ptr.get<bool>(configClassName + ".CreateIfNotPresent", true);
     if (!validateAlgorithm(log, algorithmName))
     {
@@ -62,12 +64,12 @@ std::shared_ptr<Mantids30::DataFormat::JWT> Mantids30::ConfigBuilder::DataFormat
     DataFormat::JWT::AlgorithmDetails algorithmDetails(algorithmName.c_str());
     if (algorithmDetails.isUsingHMAC)
     {
-        const auto secret = loadHMACSecret(log, ptr.get<std::string>(configClassName + ".HMACSecretFile", "jwt/jwt_secret.key"), createIfNotPresent);
+        const auto secret = loadHMACSecret(log, PropertyTree::getString(ptr, configClassName + ".HMACSecretFile", "jwt/jwt_secret.key", vars), createIfNotPresent);
         return createHMACJWT(log, algorithmDetails, secret, "validation");
     }
     const auto publicKey = loadRSAPublicKey(log,
-        ptr.get<std::string>(configClassName + ".PublicKeyFile", "jwt.pub"),
-        ptr.get<std::string>(configClassName + ".PrivateKeyFile", "jwt.key"),
+        PropertyTree::getString(ptr, configClassName + ".PublicKeyFile", "jwt.pub", vars),
+        PropertyTree::getString(ptr, configClassName + ".PrivateKeyFile", "jwt.key", vars),
         createIfNotPresent, ptr.get<uint16_t>(configClassName + ".CreateRSASize", 4096));
     if (publicKey.empty())
     {

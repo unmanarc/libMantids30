@@ -4,7 +4,7 @@ Build and run with the project's optional test configuration:
 
 ```sh
 cmake -S . -B build -DMANTIDS30_BUILD_TESTS=ON
-cmake --build build --target webrestful_test -j 4
+cmake --build build --target webrestful_test webrestful_configuration_test -j 4
 ctest --test-dir build -R '^webrestful_' --output-on-failure
 ```
 
@@ -28,6 +28,12 @@ match. CTest registers eight independently runnable suites:
 | `sessions` | Identity/token snapshots, activity expiration without sleeps, variable CRUD and copy isolation, concurrent access and client metadata serialization |
 | `integration` | Versioned HTTP routing, JSON request/response serialization, three fragmentation sizes, signed JWT validation, app/type/expiry/signature failures, scope checks, credential channels and precedence, keep-alive authentication isolation, custom cookies, origin checks, dynamic validators, preflight, response cookies/headers and early rejection |
 | `websocket` | Default endpoint security, event callback dispatch, JSON translation toggle, invalid/missing events, URI lookup and empty connection registries |
+
+The separate `webrestful_configuration` test checks `%NAME%` substitution,
+defaults, unknown variables, proxy settings, and REST builder integration with
+resource paths, overlapped directories, origins, redirects, JWT and web logs.
+It uses temporary files and an ephemeral loopback listener without accepting
+connections.
 
 Integration cases use the real Engine factory, ClientHandler, HTTP request parser,
 and HTTP response parser over an in-memory Socket_Stream_Dummy. No listener ports,

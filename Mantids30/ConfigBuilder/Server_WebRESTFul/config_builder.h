@@ -17,6 +17,17 @@ class Builder
 {
 public:
     Builder() = default;
+    /**
+     * @brief Create a REST engine with listeners, resources, authentication and proxies.
+     * @param ptr Web server configuration.
+     * @param log Application logger.
+     * @param rpcLog RPC logger.
+     * @param serviceName Service name used in logs.
+     * @param defaultResourcePath Default document root, also subject to variable substitution.
+     * @param options REST_ENGINE_* configuration flags.
+     * @param vars Variables substituted in all configuration string values.
+     * @return Owning engine pointer, or nullptr on initialization failure.
+     */
     static Mantids30::Server::WebRESTFul::Engine *createRESTfulEngine(const boost::property_tree::ptree &ptr, const std::shared_ptr<Mantids30::Runtime::Logs::AppLog> &log,
                                                                   const std::shared_ptr<Mantids30::Runtime::Logs::RPCLog> &rpcLog, const std::string &serviceName,
                                                                   const std::string &defaultResourcePath, uint64_t options = 0, const std::map<std::string, std::string> &vars = {});

@@ -418,8 +418,15 @@ WebService
 
 The listener/log/resource paths are a local-prefix example. Adjust them for the
 actual source/install location. The main program changes directory to the config
-directory; relative files resolve there. The builder substitutes `%APIKEY%` in
-server-side proxy headers; do not put that key in browser assets.
+directory; relative files resolve there. The builder substitutes `%NAME%` using
+the variables passed to `createRESTfulEngine` in all string values, including
+listener addresses and TLS files, resource and overlapped-directory paths,
+origins, redirects, JWT settings, web logs, and proxy settings and headers.
+Defaults are also resolved; unknown placeholders remain unchanged. Variables are
+case-sensitive and applied once each in map order, preserving proxy header
+behavior. Configuration keys (such as mount points and header names) are unchanged.
+For example, `Path "%DATA_DIR%/assets"` uses the `DATA_DIR` variable. Keep
+`%APIKEY%` in server-side configuration; do not put that key in browser assets.
 
 In uFastAuthD3:
 
