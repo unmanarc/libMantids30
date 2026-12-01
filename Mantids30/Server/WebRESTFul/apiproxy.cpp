@@ -170,6 +170,10 @@ Mantids30::Protocol::HTTP::Status::Code Mantids30::Server::WebRESTFul::APIProxy(
             if (proxyParameters->transformCookiePath)
             {
                 client.serverResponse.cookies.prependPathToAllCookies(proxyParameters->proxyPath);
+                // Immutable proxy responses bypass cookie serialization in the HTTP writer.
+                // Publish the transformed paths before preserving the upstream headers.
+                client.serverResponse.headers.remove("Set-Cookie");
+                client.serverResponse.cookies.putOnHeaders(&client.serverResponse.headers);
             }
 
             client.serverResponse.immutableHeaders = true;
