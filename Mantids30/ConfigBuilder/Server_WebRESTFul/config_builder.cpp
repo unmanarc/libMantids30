@@ -10,7 +10,11 @@
 #include <Mantids30/Network/Sockets/socket_tls.h>
 #include <boost/algorithm/string/classification.hpp>
 #include <boost/algorithm/string/split.hpp>
+#include <cerrno>
 #include <cinttypes>
+#include <filesystem>
+#include <openssl/err.h>
+#include <system_error>
 #include <cstring>
 #include <memory>
 
@@ -38,6 +42,39 @@ static void resolveConfigurationVariables(boost::property_tree::ptree &config, c
     {
         resolveConfigurationVariables(option.second, vars);
     }
+}
+
+/**
+ * @brief Describe a failed TLS credential load using its OS and OpenSSL errors.
+ * @param filePath Resolved credential filename, relative to the current working directory or absolute.
+ * @param systemError errno captured immediately after the failed load.
+ * @return Absolute filename and diagnostic reasons, without credential contents.
+ * @note Consumes the calling thread's OpenSSL error queue.
+ */
+static std::string describeTLSFileError(const std::string &filePath, int systemError)
+{
+    std::string reasons;
+    if (systemError != 0)
+    {
+        reasons = std::error_code(systemError, std::generic_category()).message();
+    }
+    while (const auto error = ERR_get_error())
+    {
+        char description[256];
+        ERR_error_string_n(error, description, sizeof(description));
+        if (!reasons.empty())
+        {
+            reasons += "; ";
+        }
+        reasons += description;
+    }
+    if (reasons.empty())
+    {
+        reasons = "Unable to read or parse PEM file";
+    }
+    std::error_code pathError;
+    const auto absolutePath = std::filesystem::absolute(filePath, pathError);
+    return "'" + (pathError ? filePath : absolutePath.string()) + "': " + reasons;
 }
 
 /** @brief Create a TCP or TLS listener according to its configuration and required transport options. */
@@ -68,14 +105,26 @@ static std::shared_ptr<Mantids30::Network::Sockets::Socket_Stream> createListene
         std::shared_ptr<Mantids30::Network::Sockets::Socket_TLS> tlsSocket = std::make_shared<Mantids30::Network::Sockets::Socket_TLS>();
         tlsSocket->tlsKeys.setSecurityLevel(-1);
 
-        if (!tlsSocket->tlsKeys.loadPublicKeyFromPEMFile(PropertyTree::get<std::string>(listenerConfig, "TLS.CertFile", "snakeoil.crt", vars).c_str()))
+        const auto crtFile = PropertyTree::get<std::string>(listenerConfig, "TLS.CertFile", "snakeoil.crt", vars);
+        // Isolate this load's diagnostics from earlier OpenSSL operations on this thread.
+        ERR_clear_error();
+        errno = 0;
+        if (!tlsSocket->tlsKeys.loadPublicKeyFromPEMFile(crtFile.c_str()))
         {
-            appLog->log0(__func__, LogLevel::CRITICAL, "Error creating listener %s: %s", listenerName.c_str(), "Bad TLS Public Key");
+            const int systemError = errno;
+            const auto detail = describeTLSFileError(crtFile, systemError);
+            appLog->log0(__func__, LogLevel::CRITICAL, "Error creating listener %s: TLS.CertFile=%s", listenerName.c_str(), detail.c_str());
             return nullptr;
         }
-        if (!tlsSocket->tlsKeys.loadPrivateKeyFromPEMFile(PropertyTree::get<std::string>(listenerConfig, "TLS.KeyFile", "snakeoil.key", vars).c_str()))
+        const auto keyFile = PropertyTree::get<std::string>(listenerConfig, "TLS.KeyFile", "snakeoil.key", vars);
+        // Isolate this load's diagnostics from earlier OpenSSL operations on this thread.
+        ERR_clear_error();
+        errno = 0;
+        if (!tlsSocket->tlsKeys.loadPrivateKeyFromPEMFile(keyFile.c_str()))
         {
-            appLog->log0(__func__, LogLevel::CRITICAL, "Error creating listener %s: %s", listenerName.c_str(), "Bad TLS Private Key");
+            const int systemError = errno;
+            const auto detail = describeTLSFileError(keyFile, systemError);
+            appLog->log0(__func__, LogLevel::CRITICAL, "Error creating listener %s: TLS.KeyFile=%s", listenerName.c_str(), detail.c_str());
             return nullptr;
         }
         sock = tlsSocket;
