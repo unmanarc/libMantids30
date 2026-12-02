@@ -151,7 +151,7 @@ DESTDIR=%{buildroot} %{cmake} --install build
 %exclude %{_libdir}/libMantids30_DB_MariaDB*
 %files devel
 /usr/include/Mantids30*
-/usr/share/pkgconfig/Mantids30*
+%{_libdir}/pkgconfig/Mantids30*
 %files sqlite
 %{_libdir}/libMantids30_DB_SQLite3*
 %files postgresql

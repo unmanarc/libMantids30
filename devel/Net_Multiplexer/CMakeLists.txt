@@ -43,7 +43,7 @@ install(
 
 install(
         FILES ${CMAKE_BINARY_DIR}/${PARENT_DIR}/lib${LIB_NAME}/${LIB_NAME}.pc
-        DESTINATION ${CMAKE_INSTALL_DATAROOTDIR}/pkgconfig
+        DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig
         )
 
 if (EXTRAPREFIX)

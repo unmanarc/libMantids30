@@ -35,7 +35,7 @@ install(
 
 install(
         FILES ${CMAKE_CURRENT_BINARY_DIR}/${LIB_NAME}.pc
-        DESTINATION ${CMAKE_INSTALL_DATAROOTDIR}/pkgconfig
+        DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig
         )
 
 if (EXTRAPREFIX)
