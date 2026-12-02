@@ -9,6 +9,9 @@ class MapItem
 public:
     MapItem() = default;
 
+    /** @brief Releases derived items when deleted through a MapItem pointer. */
+    virtual ~MapItem() = default;
+
     /**
      * @brief stopReaders: stop and wait for all readers to finish...
      */

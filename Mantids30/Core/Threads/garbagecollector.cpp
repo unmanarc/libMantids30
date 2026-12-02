@@ -1,5 +1,7 @@
 #include "garbagecollector.h"
 
+#include <string>
+
 using namespace Mantids30::Core::Threads;
 
 using Ms = std::chrono::milliseconds;
@@ -12,33 +14,42 @@ GarbageCollector::GarbageCollector(const uint32_t &intervalMS)
 
 void GarbageCollector::startGarbageCollector(void (*garbageCollectorFunction)(void *), void *parameter, const char *threadName)
 {
+    std::unique_lock<std::mutex> lock(m_endNotificationMutex);
+    if (m_gcThreadObject.joinable() || garbageCollectorFunction == nullptr)
+    {
+        return;
+    }
     this->m_gcFunction = garbageCollectorFunction;
     this->m_gcParameter = parameter;
-    m_gcThreadObject = std::thread(backgroundGarbageCollectorLoop, this, threadName);
+    m_gcFinished = false;
+    // The caller's name buffer may expire before the worker starts.
+    m_gcThreadObject = std::thread([this, name = std::string(threadName ? threadName : "GC:Generic")]
+    {
+        backgroundGarbageCollectorLoop(this, name.c_str());
+    });
 }
 
 GarbageCollector::~GarbageCollector()
 {
     stopGarbageCollector();
-    m_gcThreadObject.join();
+    if (m_gcThreadObject.joinable())
+    {
+        m_gcThreadObject.join();
+    }
 }
 
 void GarbageCollector::loopGarbageCollector()
 {
     std::unique_lock<std::mutex> lock(m_endNotificationMutex);
 
-#ifdef __linux__
-    pthread_setname_np(pthread_self(), "Thrd:GCLoop");
-#endif
-
     while (!m_gcFinished)
     {
-        if (m_endNotificationCondition.wait_for(lock, Ms(m_gcIntervalMs)) == std::cv_status::timeout)
+        if (!m_endNotificationCondition.wait_for(lock, Ms(m_gcIntervalMs.load()), [this] { return m_gcFinished; }) && m_gcFunction)
         {
+            // A callback may stop the collector itself.
+            lock.unlock();
             m_gcFunction(m_gcParameter);
-        }
-        else
-        {
+            lock.lock();
         }
     }
 }

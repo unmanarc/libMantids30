@@ -29,8 +29,9 @@ public:
 
     /**
      * @brief Starts the garbage collector thread with the given garbage collection function and object.
+     * Calls with a null callback or an existing worker are ignored.
      *
-     * @param gcFunction The garbage collection function to run intervalically.
+     * @param garbageCollectorFunction The garbage collection function to run intervalically.
      * @param parameter The object to pass to the garbage collection function.
      * @param threadName The name of the garbage collector thread.
      */

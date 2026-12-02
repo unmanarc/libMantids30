@@ -35,6 +35,8 @@ public:
     /**
      * @brief setMaxItemsAsExternalPointer Set Max Queue Items as External Pointer
      * @param maxItems Max Queue Items Pointer.
+     * @note The pointer must outlive its use by the queue. Null restores the local limit.
+     * Use setMaxItems() to notify waiting producers when changing an external limit.
      */
     void setMaxItemsAsExternalPointer(std::atomic<size_t> *maxItems);
 
@@ -88,18 +90,23 @@ private:
 template<class T>
 void Queue<T>::setMaxItemsAsExternalPointer(std::atomic<size_t> *maxItems)
 {
-    this->m_maxItems = maxItems;
+    std::unique_lock<std::mutex> lock(m_mQueue);
+    m_maxItems = maxItems ? maxItems : &m_localMaxItems;
+    m_notFullCond.notify_all();
 }
 
 template<class T>
 void Queue<T>::setMaxItems(const size_t &maxItems)
 {
+    std::unique_lock<std::mutex> lock(m_mQueue);
     (*this->m_maxItems) = maxItems;
+    m_notFullCond.notify_all();
 }
 
 template<class T>
 size_t Queue<T>::getMaxItems()
 {
+    std::unique_lock<std::mutex> lock(m_mQueue);
     return *m_maxItems;
 }
 
@@ -113,14 +120,15 @@ bool Queue<T>::push(const std::shared_ptr<T> &item, const uint32_t &tmout_msecs)
 
     std::unique_lock<std::mutex> lock(m_mQueue);
 
-    while (m_queue.size() >= *m_maxItems)
+    // A predicate wait keeps one timeout budget across all notifications.
+    if (m_queue.size() >= *m_maxItems)
     {
         if (tmout_msecs == 0)
         {
             return false;
         }
 
-        if (m_notFullCond.wait_for(lock, std::chrono::milliseconds(tmout_msecs)) == std::cv_status::timeout)
+        if (!m_notFullCond.wait_for(lock, std::chrono::milliseconds(tmout_msecs), [this] { return m_queue.size() < *m_maxItems; }))
         {
             return false;
         }
@@ -137,14 +145,14 @@ std::shared_ptr<T> Queue<T>::pop(const uint32_t &tmout_msecs)
 {
     std::unique_lock<std::mutex> lock(m_mQueue);
 
-    while (m_queue.empty())
+    if (m_queue.empty())
     {
         if (tmout_msecs == 0)
         {
             return nullptr;
         }
 
-        if (m_notEmptyCond.wait_for(lock, std::chrono::milliseconds(tmout_msecs)) == std::cv_status::timeout)
+        if (!m_notEmptyCond.wait_for(lock, std::chrono::milliseconds(tmout_msecs), [this] { return !m_queue.empty(); }))
         {
             return nullptr;
         }

@@ -2,6 +2,7 @@
 
 #include <atomic>
 #include <memory>
+#include <mutex>
 #include <thread>
 
 namespace Mantids30::Core::Threads {
@@ -18,10 +19,12 @@ public:
     // THREAD ASSOCIATED:
     /**
      * Starts the thread with the specified Threaded object. (this class should always be declared as a shared_ptr)
+     * Calls made while running or without a runner are ignored.
      */
     void startInBackground();
     /**
      * Stops the thread.
+     * Does nothing when no stopper callback is configured.
      */
     void stop();
 
@@ -38,6 +41,7 @@ public:
     void execRun();
     /**
      * Detaches the thread from the calling thread.
+     * Does nothing when there is no joinable thread.
      */
     void detach();
     /**
@@ -71,6 +75,7 @@ private:
     void *m_contextStopper{nullptr};                    // The object passed to the threadStopper function.
     std::atomic<bool> m_isRunning;             // Whether the thread is currently running.
     std::thread m_threadObj;                   // The thread object.
+    std::mutex m_threadMutex;                  // Protects the thread handle and callback configuration.
 };
 
 } // namespace Mantids30::Core::Threads

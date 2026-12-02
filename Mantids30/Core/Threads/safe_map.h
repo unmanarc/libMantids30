@@ -51,7 +51,7 @@ public:
      *
      * @param key The key for the element.
      * @param element The element to add.
-     * @return true if the element was added successfully, false otherwise.
+     * @return true if the element was added successfully, false for null items or existing keys.
      */
     bool addElement(const T &key, MapItem *element);
 
@@ -128,6 +128,10 @@ bool Map<T>::isMember(const T &key)
 template<class T>
 bool Map<T>::addElement(const T &key, MapItem *element)
 {
+    if (element == nullptr)
+    {
+        return false;
+    }
     std::unique_lock<std::mutex> lock(m_keyValueMapMutex);
     if (m_keyValueMap.find(key) == m_keyValueMap.end())
     {
@@ -146,7 +150,6 @@ MapItem *Map<T>::openElement(const T &key)
     {
         m_keyValueMap[key].numReaders++;
         return m_keyValueMap[key].item;
-        ;
     }
     return nullptr;
 }
@@ -186,19 +189,25 @@ bool Map<T>::destroyElement(const T key)
         MapItem *delElement = m_keyValueMap[key].item;
         m_keyValueMap[key].item = nullptr;
 
-        for (; m_keyValueMap[key].numReaders != 0;)
+        if (m_keyValueMap[key].numReaders != 0)
         {
+            // Keep the entry reserved while callbacks release their readers.
+            // Callbacks may access this map, so do not hold its mutex.
+            lock.unlock();
             delElement->stopReaders();
-            // unlock and retake the lock until signal is emited.
-            m_keyValueMap[key].noReadersCondition.wait(lock);
+            lock.lock();
+            m_keyValueMap[key].noReadersCondition.wait(lock, [this, &key] { return m_keyValueMap[key].numReaders == 0; });
         }
 
-        // Now is time to delete and remove.
+        // Destructors may also access the map. Preserve empty-map notification
+        // semantics by keeping the reserved entry until destruction completes.
+        lock.unlock();
         delete delElement;
+        lock.lock();
         m_keyValueMap.erase(key);
         if (m_keyValueMap.empty())
         {
-            m_noItemsOnMapCondition.notify_one();
+            m_noItemsOnMapCondition.notify_all();
         }
         return true;
     }
