@@ -1,7 +1,7 @@
 #include "atomicexpressionside.h"
 
 #include <boost/algorithm/string.hpp>
-#include <cstdlib>
+#include <charconv>
 #include <memory>
 
 using namespace Mantids30::Scripting::JSONExprEval;
@@ -28,8 +28,10 @@ bool AtomicExpressionSide::determineExpressionType()
     }
     else if (boost::starts_with(m_expr, "_STATIC_") && (m_expr.size() > 8) && (m_expr.find_first_not_of("0123456789", 8) == string::npos))
     {
-        m_staticIndex = static_cast<uint32_t>(strtoul(m_expr.c_str() + 8, nullptr, 10));
-        if (m_staticTexts && (m_staticIndex < m_staticTexts->size()))
+        // Parse directly into the stored type so oversized indices cannot wrap.
+        const char *last = m_expr.data() + m_expr.size();
+        const auto parsed = std::from_chars(m_expr.data() + 8, last, m_staticIndex);
+        if (parsed.ec == std::errc{} && parsed.ptr == last && m_staticTexts && (m_staticIndex < m_staticTexts->size()))
         {
             m_type = Type::STATIC_STRING;
         }
@@ -54,6 +56,11 @@ string AtomicExpressionSide::getRawExpression() const
 
 void AtomicExpressionSide::setRawExpression(const string &value)
 {
+    // Cached paths and patterns belong exclusively to the previous operand.
+    m_jsonPath.reset();
+    m_regexp.reset();
+    m_regexOverride = false;
+    m_type = Type::UNDEFINED;
     m_expr = value;
     boost::trim(m_expr);
 }
@@ -100,6 +107,13 @@ set<string> AtomicExpressionSide::resolveValueSet(const boost::json::value &v, b
         return res;
     }
     case Type::STATIC_STRING:
+        if (!m_staticTexts || m_staticIndex >= m_staticTexts->size())
+        {
+            // The shared table may have changed since compilation.
+            m_regexp.reset();
+            m_regexOverride = false;
+            return {};
+        }
         if (resolveRegex)
         {
             compileRegexPattern((*m_staticTexts)[m_staticIndex], ignoreCase);
@@ -134,6 +148,7 @@ std::shared_ptr<boost::regex> AtomicExpressionSide::getCompiledRegex() const
 void AtomicExpressionSide::setCompiledRegex(const std::shared_ptr<boost::regex> &value)
 {
     m_regexp = value;
+    m_regexOverride = (value != nullptr);
 }
 
 Mantids30::Scripting::JSONExprEval::AtomicExpressionSide::Type AtomicExpressionSide::getExpressionType() const
@@ -143,8 +158,10 @@ Mantids30::Scripting::JSONExprEval::AtomicExpressionSide::Type AtomicExpressionS
 
 void AtomicExpressionSide::compileRegexPattern(const string &r, bool ignoreCase)
 {
-    if (!m_regexp)
+    const auto flags = boost::regex::no_except | boost::regex::extended | (ignoreCase ? boost::regex::icase : boost::regex::flag_type{});
+    if (!m_regexp || (!m_regexOverride && (m_regexp->str() != r || m_regexp->flags() != flags)))
     {
-        m_regexp = std::make_shared<boost::regex>(r.c_str(), boost::regex::no_except | boost::regex::extended | (ignoreCase ? boost::regex::icase : boost::regex::flag_type{}));
+        // Iterator ranges preserve embedded null bytes in a pattern.
+        m_regexp = std::make_shared<boost::regex>(r.begin(), r.end(), flags);
     }
 }

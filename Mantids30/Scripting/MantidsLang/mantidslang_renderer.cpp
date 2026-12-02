@@ -83,8 +83,9 @@ bool MantidsLang::checkConditionalOnJSON(const std::string &conditional, const b
     if (eval.evaluate(currentJsonContext))
     {
         token.subTag->processTokens(currentJsonContext, depth + 1);
-        if (!writeStatus.succeed)
+        if (!token.subTag->writeStatus.succeed)
         {
+            writeStatus += -1;
             return false;
         }
     }
@@ -154,8 +155,9 @@ bool MantidsLang::iterateJSON(const std::string &foreachParam, const boost::json
             newJsonContext.as_object()[varName] = collection.as_array()[idx];
 
             token.subTag->processTokens(newJsonContext, depth + 1);
-            if (!writeStatus.succeed)
+            if (!token.subTag->writeStatus.succeed)
             {
+                writeStatus += -1;
                 return false;
             }
         }
@@ -176,8 +178,9 @@ bool MantidsLang::iterateJSON(const std::string &foreachParam, const boost::json
             newJsonContext.as_object()[varName] = iteratorObj;
 
             token.subTag->processTokens(newJsonContext, depth + 1);
-            if (!writeStatus.succeed)
+            if (!token.subTag->writeStatus.succeed)
             {
+                writeStatus += -1;
                 return false;
             }
         }
@@ -322,12 +325,14 @@ void MantidsLang::processTokens(const boost::json::value &currentJsonContext, si
                     {
                         if (!file->streamTo(output))
                         {
+                            writeStatus += -1;
                             return;
                         }
                     }
                     else if (action == "render")
                     {
                         MantidsLang parser(file, jsonContext, nullptr, apiCallback);
+                        parser.setDefaultPath(defaultPath);
                         // Rendered files retain the caller's native functions and borrowed context.
                         const MantidsLang *owner = this;
                         while (owner->parent != nullptr)
@@ -338,6 +343,7 @@ void MantidsLang::processTokens(const boost::json::value &currentJsonContext, si
                         parser.internalFunctionContext = owner->internalFunctionContext;
                         if (!parser.streamTo(output))
                         {
+                            writeStatus += -1;
                             return;
                         }
                     }

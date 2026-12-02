@@ -4,8 +4,8 @@
 #include <boost/algorithm/string/replace.hpp>
 #include <boost/regex.hpp>
 #include <cctype>
+#include <charconv>
 #include <cstdio>
-#include <cstdlib>
 #include <utility>
 
 using namespace std;
@@ -122,8 +122,11 @@ bool JSONEval::parseExpression(std::string_view exprIn)
     {
         if (boost::starts_with(atomicExpr, "_SUBEXPR_"))
         {
-            const size_t subexprPos = strtoul(atomicExpr.c_str() + 9, nullptr, 10);
-            if (subexprPos >= m_subExpressions.size())
+            // Only the complete generated index may follow a grouping placeholder.
+            size_t subexprPos = 0;
+            const char *last = atomicExpr.data() + atomicExpr.size();
+            const auto parsed = std::from_chars(atomicExpr.data() + 9, last, subexprPos);
+            if (parsed.ec != std::errc{} || parsed.ptr != last || subexprPos >= m_subExpressions.size())
             {
                 m_lastError = "Invalid sub-expression number";
                 m_evaluationMode = EvaluationMode::UNDEFINED;
@@ -223,6 +226,13 @@ size_t JSONEval::extractSubExpressions(string &expr, size_t start)
                 {
                     // This parenthesis belongs to an atomic function call (e.g. IS_EQUAL(...)), skip it:
                     return i + 1;
+                }
+
+                // Reject suffixes before they can merge into the generated index.
+                if (i + 1 < expr.size() && !isspace(static_cast<unsigned char>(expr.at(i + 1))) && expr.at(i + 1) != ')')
+                {
+                    m_lastError = "Invalid text after sub-expression";
+                    return expr.size() + 1;
                 }
 
                 const size_t pos = m_subExpressions.size();

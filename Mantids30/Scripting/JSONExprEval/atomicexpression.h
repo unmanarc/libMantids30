@@ -26,7 +26,9 @@ public:
 
     AtomicExpression(const std::shared_ptr<std::vector<std::string>> &staticTexts);
 
+    /** @brief Compile an atomic expression, replacing all previous operands and prefixes. */
     bool compile(std::string_view expr);
+    /** @brief Evaluate resolved scalar operands using the compiled comparison. */
     [[nodiscard]] bool evaluate(const boost::json::value &values);
     /**
      * @brief Evaluates an atomic expression with explicit error reporting.
@@ -36,6 +38,7 @@ public:
      * @return true on success, false if a regular expression is invalid.
      */
     bool evaluate(const boost::json::value &values, bool &result, std::string *error = nullptr);
+    /** @brief Rebind the literal table and refresh the existing operands. */
     void setStaticTexts(const std::shared_ptr<std::vector<std::string>> &value);
 
 private:

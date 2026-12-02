@@ -51,14 +51,15 @@ public:
                 MantidsLang *parent = nullptr,
                 ApiCallback_t apiCallback = nullptr);
 
-    // You set the lang with the source and then stream this to an object...
+    /** @brief Parse the source and render it, returning false on source or output failure. */
     bool streamTo(Mantids30::Core::Memory::Streams::StreamableObject *out) override;
 
-    // By default, don't write here:
+    /** @brief Buffer template bytes and render the root tokens when EOF is received. */
     std::optional<size_t> writeImpl(const void *buf, const size_t &count) override;
 
     ApiCallback_t apiCallback;
 
+    /** @brief Return true when no literal data or structural tags have been parsed. */
     bool isEmpty() const;
 
     void setDefaultPath(const std::string &newDefaultPath);
@@ -83,16 +84,19 @@ private:
     static std::string extractCommandName(const std::string &tagName);
 
     bool printJSON( const std::string &action , const boost::json::value & value);
+    /** @brief Render a block for each collection entry, propagating nested output failures. */
     bool iterateJSON(const std::string &foreachParam, const boost::json::value &currentJsonContext, const Token &token, size_t depth);
+    /** @brief Render a matching conditional block and propagate nested output failures. */
     bool checkConditionalOnJSON(const std::string &conditional, const boost::json::value &currentJsonContext, const Token &token, size_t depth);
 
-    // depth is only used for the (testing) indented dump.
+    /** @brief Render parsed tokens, stopping and marking writeStatus on output failure. */
     void processTokens(const boost::json::value & currentJsonContext, size_t depth = 0);
     void parseTagsFromBuffer();
 
     // Parse-only recursion for EOF: flushes pending buffers of the open subtag chain.
     void finalizeParsing();
 
+    /** @brief Create a nested parser with the current output, context and file base. */
     void addSubTagToken(const std::string &tagName, bool activate);
     void createSubTag(const std::string &tagName);
     void closeSubTag(const std::string &dataAfterClosing);

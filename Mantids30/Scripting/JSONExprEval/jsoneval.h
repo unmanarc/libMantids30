@@ -25,6 +25,7 @@ public:
     JSONEval(const std::string &expr);
     JSONEval(const std::string &expr, const std::shared_ptr<std::vector<std::string>> &staticTexts, bool negativeExpression);
 
+    /** @brief Compile atomic comparisons and explicitly grouped logical expressions. */
     bool parseExpression(std::string_view expr);
     bool evaluate(const boost::json::value &values);
     /**
@@ -40,6 +41,7 @@ public:
 
 private:
     [[nodiscard]] bool applyNegation(bool r) const;
+    /** @brief Extract a balanced grouping, rejecting text attached to its closing parenthesis. */
     size_t extractSubExpressions(std::string &expr, size_t start);
 
     std::string m_expression, m_lastError;

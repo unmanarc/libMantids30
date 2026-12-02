@@ -17,6 +17,10 @@ AtomicExpression::AtomicExpression(const std::shared_ptr<std::vector<std::string
 
 bool AtomicExpression::compile(std::string_view expr)
 {
+    // Each compilation starts independently of previously used prefixes.
+    m_negativeExpression = false;
+    m_ignoreCase = false;
+    m_evalOperator = Operator::UNDEFINED;
     std::string localExpr(expr);
     if (boost::starts_with(localExpr, "!"))
     {
@@ -151,13 +155,13 @@ bool AtomicExpression::evaluate(const boost::json::value &values)
         return calcNegative(false);
     case Operator::REGEXMATCH:
     {
-        boost::cmatch what;
+        boost::match_results<string::const_iterator> what;
         const std::shared_ptr<boost::regex> compiledRegex = m_right.getCompiledRegex();
         if (compiledRegex && compiledRegex->status() == 0)
         {
             for (const std::string &lvalue : lvalues)
             {
-                if (boost::regex_match(lvalue.c_str(), what, *compiledRegex))
+                if (boost::regex_match(lvalue.begin(), lvalue.end(), what, *compiledRegex))
                 {
                     return calcNegative(true);
                 }
@@ -212,4 +216,19 @@ bool AtomicExpression::subtractExpressions(const std::string &regex, const Opera
 void AtomicExpression::setStaticTexts(const std::shared_ptr<std::vector<std::string>> &value)
 {
     m_staticTexts = value;
+
+    // Rebind both operands, preserving their expressions but discarding caches.
+    const std::string leftExpression = m_left.getRawExpression();
+    const std::string rightExpression = m_right.getRawExpression();
+    m_left = AtomicExpressionSide(value);
+    m_right = AtomicExpressionSide(value);
+    m_left.setRawExpression(leftExpression);
+    m_right.setRawExpression(rightExpression);
+    const bool leftValid = m_left.determineExpressionType();
+    const bool rightValid = m_right.determineExpressionType();
+    if (!leftValid || !rightValid)
+    {
+        m_evalOperator = Operator::UNDEFINED;
+        m_negativeExpression = false;
+    }
 }

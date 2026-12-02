@@ -1,6 +1,7 @@
 #include "mantidslang.h"
 
 #include <Mantids30/Core/Memory/streamable_null.h>
+#include <algorithm>
 #include <boost/algorithm/string/replace.hpp>
 #include <boost/algorithm/string/trim.hpp>
 
@@ -126,17 +127,22 @@ MantidsLang::MantidsLang(const std::shared_ptr<Mantids30::Core::Memory::Streams:
 
 bool MantidsLang::streamTo(Mantids30::Core::Memory::Streams::StreamableObject *out)
 {
+    if (!source || out == nullptr)
+    {
+        writeStatus += -1;
+        return false;
+    }
     output = out;
 
     // Read the source into this object
     if (!source->streamTo(this))
     {
+        writeStatus += -1;
         return false;
     }
 
-    writeEOF();
-
-    return true;
+    // Rendering happens at EOF, so source delivery alone does not imply success.
+    return writeEOF() && writeStatus.succeed;
 }
 
 MantidsLang::Token &MantidsLang::currentDataToken()
@@ -174,6 +180,10 @@ std::optional<size_t> MantidsLang::writeImpl(const void *buf, const size_t &coun
                 processTokens(*jsonContext);
               //  output->writeEOF();
             }
+        }
+        if (!writeStatus.succeed)
+        {
+            return std::nullopt;
         }
         return 0;
     }
@@ -216,7 +226,14 @@ std::optional<size_t> MantidsLang::writeImpl(const void *buf, const size_t &coun
     return count;
 }
 
-bool MantidsLang::isEmpty() const { return tokens.empty(); }
+bool MantidsLang::isEmpty() const
+{
+    // Parsers start with an empty DATA token, so inspect content rather than count.
+    return std::all_of(tokens.begin(), tokens.end(), [](const Token &token)
+    {
+        return token.type == Token::Type::DATA && token.buffer.empty();
+    });
+}
 
 void MantidsLang::finalizeParsing()
 {
@@ -353,6 +370,7 @@ void MantidsLang::addSubTagToken(const std::string &tagName, bool activate)
     subTagToken.tagName = tagName;
     subTagToken.subTag = std::make_unique<MantidsLang>(nullptr, jsonContext, this, apiCallback);
     subTagToken.subTag->output = output;
+    subTagToken.subTag->defaultPath = defaultPath;
 
     // FIX: it is the *opening* tag (activate==true) the one that has to look for
     // its own {{/NAME}}. A self-closing tag has no body at all.

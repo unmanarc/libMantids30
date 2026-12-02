@@ -95,10 +95,9 @@ HTTP denial of `/includes` does not prevent server-side rendering. Never derive
 an include filename from request data.
 
 **Current include limitations:** `render` creates another parser with the shared
-root JSON context, not a copy of a `foreach` iteration's local context. It also
-does not propagate the document-root setting to that parser. Keep layout
-includes one level deep, invoked from the page itself; do not rely on nested
-includes or passing loop variables into a partial. Missing include files are
+root JSON context, not a copy of a `foreach` iteration's local context. Nested
+blocks and rendered files inherit the configured document root. Do not rely on
+passing loop variables into a partial. Missing include files are
 silently skipped. These are implementation limitations, not a parameterized
 component system.
 
@@ -354,8 +353,7 @@ open the document and main region, and a footer can close them and load scripts:
 ```
 
 Create those files explicitly; their names and DOM elements are not library APIs.
-Keep includes one level deep because of the renderer limitations above. Bind
-listeners once and make the page's loading function repeatable. Prefer local
+Bind listeners once and make the page's loading function repeatable. Prefer local
 external scripts for shared or substantial behavior.
 
 ## Browser/API contract

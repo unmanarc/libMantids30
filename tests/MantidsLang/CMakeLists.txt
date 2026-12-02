@@ -10,3 +10,10 @@ target_compile_definitions(mantidslang_internal_functions_test PRIVATE MANTIDSLA
 target_link_libraries(mantidslang_internal_functions_test PRIVATE Mantids30_Scripting_MantidsLang)
 add_test(NAME mantidslang_internal_functions COMMAND mantidslang_internal_functions_test)
 set_tests_properties(mantidslang_internal_functions PROPERTIES TIMEOUT 20 LABELS "json;mantidslang")
+
+add_executable(scripting_regression_test scripting_regression_test.cpp)
+target_include_directories(scripting_regression_test PRIVATE ${CMAKE_SOURCE_DIR})
+target_compile_definitions(scripting_regression_test PRIVATE MANTIDSLANG_TEST_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+target_link_libraries(scripting_regression_test PRIVATE Mantids30_Scripting_MantidsLang)
+add_test(NAME scripting_regression COMMAND scripting_regression_test)
+set_tests_properties(scripting_regression PROPERTIES TIMEOUT 20 LABELS "json;mantidslang;scripting")
