@@ -139,6 +139,7 @@ public:
 #endif
 
     // INTERNAL FUNCTIONS:
+    /** @brief Parse a fresh argument list, replacing previous parsed values and rejecting invalid options. */
     bool parseCommandLineOptions(int argc, char *argv[]);
 
 private:

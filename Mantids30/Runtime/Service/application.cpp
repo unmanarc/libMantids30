@@ -73,6 +73,10 @@ static Application *appPTR = nullptr;
 
 int Mantids30::Runtime::Service::StartApplication(int argc, char *argv[], Application *_app)
 {
+    if (!_app || argc <= 0 || !argv || !argv[0])
+    {
+        return -2;
+    }
 #ifndef _WIN32
     pthread_setname_np(pthread_self(), "APP:Start");
 #endif
@@ -186,6 +190,13 @@ int Mantids30::Runtime::Service::StartApplication(int argc, char *argv[], Applic
                 fprintf(stderr, "# ERR: Error getting CWD...\n");
                 return -11;
             }
+            // Resolve into caller-owned storage and handle an unavailable executable.
+            char executablePath[PATH_MAX];
+            if (realpath(argv[0], executablePath) == nullptr)
+            {
+                fprintf(stderr, "# ERR: Error resolving executable path...\n");
+                return -11;
+            }
             outfile.open(serviceFilePath, std::ios_base::out);
 
             if (outfile.is_open())
@@ -212,7 +223,7 @@ int Mantids30::Runtime::Service::StartApplication(int argc, char *argv[], Applic
                         << cwd
                         << "\n"
                            "ExecStart="
-                        << realpath(argv[0], nullptr) << " " << globalArgs.getCurrentProgramOptionsValuesAsBashLine(true)
+                        << executablePath << " " << globalArgs.getCurrentProgramOptionsValuesAsBashLine(true)
                         << "\n"
                            "Environment="
                         << envs

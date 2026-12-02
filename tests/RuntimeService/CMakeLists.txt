@@ -1,0 +1,7 @@
+add_executable(runtime_service_test service_test.cpp)
+target_include_directories(runtime_service_test PRIVATE ${CMAKE_SOURCE_DIR})
+target_link_libraries(runtime_service_test PRIVATE Mantids30_Runtime_Service Mantids30_Runtime_Logs)
+foreach(group arguments repeated growth invalid variables bash config application)
+    add_test(NAME runtime_service_${group} COMMAND runtime_service_test ${group})
+    set_tests_properties(runtime_service_${group} PROPERTIES TIMEOUT 15 LABELS "runtime;service;regression")
+endforeach()

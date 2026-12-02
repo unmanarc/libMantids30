@@ -36,6 +36,11 @@ void RPCLog::log(LogLevel logLevel, const std::string &ip, const std::string &se
 void RPCLog::logVA(LogLevel logLevel, const std::string &ip, const std::string &sessionId, const std::string &user, const std::string &domain, const std::string &module, const uint32_t &outSize,
                    const char *fmtLog, va_list args)
 {
+    // A zero-sized formatting buffer cannot supply a terminated log message.
+    if (outSize == 0)
+    {
+        return;
+    }
     std::unique_lock<std::mutex> lock(m_logMutex);
 
     std::vector<char> buffer(outSize);

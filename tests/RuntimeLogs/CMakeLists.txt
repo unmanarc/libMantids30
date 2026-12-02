@@ -1,0 +1,8 @@
+find_package(Threads REQUIRED)
+add_executable(runtime_logs_test logs_test.cpp)
+target_include_directories(runtime_logs_test PRIVATE ${CMAKE_SOURCE_DIR})
+target_link_libraries(runtime_logs_test PRIVATE Mantids30_Runtime_Logs Threads::Threads)
+foreach(group buffers open rotation existing disabled failure threaded concurrent)
+    add_test(NAME runtime_logs_${group} COMMAND runtime_logs_test ${group})
+    set_tests_properties(runtime_logs_${group} PROPERTIES TIMEOUT 15 LABELS "runtime;logs;regression")
+endforeach()

@@ -7,6 +7,7 @@
 
 #include <limits>
 #include <set>
+#include <vector>
 
 #include <boost/algorithm/string/replace.hpp>
 
@@ -112,8 +113,9 @@ bool GlobalArguments::parseCommandLineOptions(int argc, char *argv[])
 {
     std::list<std::shared_ptr<CommandLineOption>> cmdOptions = getAllCommandLineOptions();
 
-    static string optString;
-    static struct option *longOpts = new option[cmdOptions.size() + 1];
+    // Each parse owns its tables, including when another instance has more options.
+    string optString;
+    std::vector<option> longOpts(cmdOptions.size() + 1);
     size_t iLongOptPos = 0;
     for (const std::shared_ptr<CommandLineOption> &optIter : cmdOptions)
     {
@@ -131,15 +133,22 @@ bool GlobalArguments::parseCommandLineOptions(int argc, char *argv[])
                                    nullptr, optIter->shortOption};
         // Put the default values:
         optIter->defaultValVar = Var::makeAbstract(optIter->optionType, optIter->defaultValue);
+        optIter->parsedOption.clear();
     }
     longOpts[cmdOptions.size()] = {nullptr, no_argument, nullptr, 0};
 
     std::set<std::shared_ptr<CommandLineOption>> cmdOptionsFulfilled;
 
-    int longIndex;
-    int curOptChar = getopt_long(argc, argv, optString.c_str(), longOpts, &longIndex);
+    // Reset getopt's scan and ordering state before reading a new argument list.
+    optind = 0;
+    int longIndex = 0;
+    int curOptChar = getopt_long(argc, argv, optString.c_str(), longOpts.data(), &longIndex);
     while (curOptChar != -1)
     {
+        if (curOptChar == '?' || curOptChar == ':')
+        {
+            return false;
+        }
         if (curOptChar == 0)
         {
             if (longOpts[longIndex].val)
@@ -159,6 +168,10 @@ bool GlobalArguments::parseCommandLineOptions(int argc, char *argv[])
             if (optValue)
             {
                 std::shared_ptr<Var> absVar = Var::makeAbstract(optValue->optionType, "");
+                if (!absVar)
+                {
+                    return false;
+                }
 
                 if (((optarg != nullptr && !optarg[0]) || !optarg) && optValue->optionType == Var::Type::BOOL)
                 {
@@ -166,13 +179,14 @@ bool GlobalArguments::parseCommandLineOptions(int argc, char *argv[])
                 }
                 else if (optarg && !absVar->fromString(optarg))
                 {
-                    if (longOpts[longIndex].val && longOpts[longIndex].val < 256)
+                    // Short options do not update longIndex; use the matched option.
+                    if (optValue->shortOption && optValue->shortOption < 256)
                     {
-                        fprintf(stderr, "ERR: Argument -%c / --%s value not parsed correctly.\n", longOpts[longIndex].val, longOpts[longIndex].name);
+                        fprintf(stderr, "ERR: Argument -%c / --%s value not parsed correctly.\n", optValue->shortOption, optValue->name.c_str());
                     }
                     else
                     {
-                        fprintf(stderr, "ERR: Argument --%s value not parsed correctly.\n", longOpts[longIndex].name);
+                        fprintf(stderr, "ERR: Argument --%s value not parsed correctly.\n", optValue->name.c_str());
                     }
                     return false;
                 }
@@ -183,9 +197,10 @@ bool GlobalArguments::parseCommandLineOptions(int argc, char *argv[])
             else
             {
                 fprintf(stderr, "Unknown Error: parsed option not wired.\n");
+                return false;
             }
         }
-        curOptChar = getopt_long(argc, argv, optString.c_str(), longOpts, &longIndex);
+        curOptChar = getopt_long(argc, argv, optString.c_str(), longOpts.data(), &longIndex);
     }
 
     // Check if all
@@ -288,7 +303,7 @@ void GlobalArguments::printHelp()
 bool GlobalArguments::addStaticVariable(const string &name, const std::shared_ptr<Var> &var)
 {
     std::unique_lock<std::shared_mutex> lock(m_variablesMutex);
-    if (m_variables.find(name) == m_variables.end())
+    if (m_variables.find(name) != m_variables.end())
     {
         return false;
     }
@@ -390,11 +405,11 @@ std::string GlobalArguments::getCurrentProgramOptionsValuesAsBashLine(bool remov
 
             for (std::shared_ptr<Var> &var : v->parsedOption)
             {
-                r += std::string(r.empty() ? "" : " ") + "--" + varNameToPrint + "='" + boost::replace_all_copy(var->toString(), "'", "'\''") + "'";
+                r += std::string(r.empty() ? "" : " ") + "--" + varNameToPrint + "='" + boost::replace_all_copy(var->toString(), "'", "'\\''") + "'";
             }
             if (v->parsedOption.empty())
             {
-                r += std::string(r.empty() ? "" : " ") + "--" + varNameToPrint + "='" + boost::replace_all_copy(v->defaultValVar->toString(), "'", "'\''") + "'";
+                r += std::string(r.empty() ? "" : " ") + "--" + varNameToPrint + "='" + boost::replace_all_copy(v->defaultValVar->toString(), "'", "'\\''") + "'";
             }
         }
     }

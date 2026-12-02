@@ -60,14 +60,18 @@ void ExecPool::consume(Worker &worker, size_t index) noexcept
             {
                 continue;
             }
+            bool completed;
             {
                 std::scoped_lock lock(current->mutex);
                 // A queued request may already have timed out in its caller.
-                if (current->done)
-                {
-                    current.reset();
-                    continue;
-                }
+                completed = current->done;
+            }
+            if (completed)
+            {
+                // The caller may have released its last reference after timing out.
+                // Release the state only after unlocking its embedded mutex.
+                current.reset();
+                continue;
             }
             {
                 std::scoped_lock stats(m_statisticsMutex);

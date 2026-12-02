@@ -2,6 +2,7 @@
 
 #include "applog.h"
 #include <atomic>
+#include <condition_variable>
 #include <cstdint>
 #include <fstream>
 #include <optional>
@@ -74,11 +75,15 @@ public:
     };
 
     WebLog() = default;
+    /** @brief Stop rotation and drain queued entries before releasing the log file. */
+    ~WebLog();
 
     Config config;
 
+    /** @brief Open the log and start configured workers; repeated starts are harmless. */
     bool start();
 
+    /** @brief Submit an entry, returning false if the log is not open or the queue is full. */
     bool log(const boost::property_tree::ptree &logValues);
 
     void stopLogRotationOnScheduleThread();
@@ -89,6 +94,8 @@ public:
     void forceLogRotation();
 
 private:
+    /** @brief Rotate backups and reopen the file while m_logPrintMutex is held. */
+    void rotateLogFile();
     void printLogToFile(const boost::property_tree::ptree *value);
     void startLogRotationOnScheduleThread();
 
@@ -96,6 +103,10 @@ private:
     Mantids30::Core::Threads::Safe::Queue<boost::property_tree::ptree> m_logQueue;
     std::thread m_rotationThread, m_queueThread;
     std::atomic<bool> m_rotationThreadRunning{false};
+    std::atomic<bool> m_queueThreadRunning{false};
+    // Wake scheduled rotation promptly during shutdown instead of waiting a minute.
+    std::mutex m_rotationMutex;
+    std::condition_variable m_rotationWake;
     std::ofstream m_logFileHandle;
     size_t m_logCurrentSize = 0;
 

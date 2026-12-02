@@ -288,6 +288,34 @@ static void tests(const char *executable)
     require(active.get() == Error::STOPPED && queued.get() == Error::STOPPED, "stop cancels requests");
     require(std::chrono::steady_clock::now() - beforeStop < 1s, "bounded stop latency");
 
+    // Let timed-out queued requests lose their caller-owned state before a worker drains them.
+    cfg = config(executable);
+    cfg.workers = 1;
+    cfg.requestTimeout = 80ms;
+    cfg.restartDelay = 200ms;
+    ExecPool expired(cfg);
+    require(expired.start(), "expired queue start");
+    auto stalled = std::async(std::launch::async, [&] { return run(expired, "hang"); });
+    waitActive(expired, 1);
+    std::vector<std::future<Error>> expiredClients;
+    for (int index = 0; index < 8; ++index)
+    {
+        expiredClients.push_back(std::async(std::launch::async, [&] { return run(expired, "echo"); }));
+    }
+    require(stalled.get() == Error::TIMEOUT, "stalled request did not time out");
+    for (auto &client : expiredClients)
+    {
+        require(client.get() == Error::TIMEOUT, "queued request did not time out");
+    }
+    const auto drainDeadline = std::chrono::steady_clock::now() + 2s;
+    while (expired.statistics().queued != 0 && std::chrono::steady_clock::now() < drainDeadline)
+    {
+        std::this_thread::sleep_for(1ms);
+    }
+    require(expired.statistics().queued == 0, "expired queue did not drain");
+    expired.stop();
+    require(expired.statistics().submitted == expired.statistics().completed, "expired queue completion accounting");
+
     cfg = config(executable);
     cfg.workers = 1;
     cfg.failureBehavior = FailureBehavior::STOP_POOL;

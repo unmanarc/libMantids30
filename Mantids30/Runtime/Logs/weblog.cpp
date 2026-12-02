@@ -68,24 +68,45 @@ WebLog::Config::LogFormat WebLog::Config::getLogFormat() const
 {
     return m_logFormat;
 }
+
+WebLog::~WebLog()
+{
+    stopLogRotationOnScheduleThread();
+    m_queueThreadRunning.store(false);
+    if (m_queueThread.joinable())
+    {
+        m_queueThread.join();
+    }
+}
+
 bool WebLog::start()
 {
+    {
+        std::unique_lock<std::mutex> lock(m_logPrintMutex);
+        if (m_logFileHandle.is_open())
+        {
+            return true;
+        }
+        // A failed reopen must not replace a still-joinable background worker.
+        if (m_queueThread.joinable() || m_rotationThread.joinable())
+        {
+            return false;
+        }
+    }
+
     // Ensure directory exists if required
     if (config.createDir)
     {
         std::filesystem::path dirPath(config.logDirectory);
-        if (!std::filesystem::exists(dirPath))
+        std::error_code error;
+        std::filesystem::create_directories(dirPath, error);
+        if (error)
         {
-            try
+            if (config.appLog)
             {
-                std::filesystem::create_directories(dirPath);
+                config.appLog->log0("WebLog", LogLevel::ERROR, "Failed to create log directory '%s': %s", config.logDirectory.c_str(), error.message().c_str());
             }
-            catch (const std::filesystem::filesystem_error &e)
-            {
-                // Handle error appropriately (e.g. throw exception or log to stderr)
-                config.appLog->log0("WebLog", LogLevel::ERROR, "Failed to create log directory '%s': %s", config.logDirectory.c_str(), e.what());
-                return false;
-            }
+            return false;
         }
     }
 
@@ -93,8 +114,19 @@ bool WebLog::start()
     m_logFileHandle.open(config.logDirectory + "/" + config.logFile, std::ios::app);
     if (!m_logFileHandle.is_open())
     {
-        // Handle error appropriately (e.g. throw exception or log to stderr)
-        config.appLog->log0("WebLog", LogLevel::ERROR, "Failed to open log file '%s/%s'", config.logDirectory.c_str(), config.logFile.c_str());
+        if (config.appLog)
+        {
+            config.appLog->log0("WebLog", LogLevel::ERROR, "Failed to open log file '%s/%s'", config.logDirectory.c_str(), config.logFile.c_str());
+        }
+        return false;
+    }
+
+    // Append mode must include bytes written before this instance was started.
+    std::error_code sizeError;
+    m_logCurrentSize = std::filesystem::file_size(config.logDirectory + "/" + config.logFile, sizeError);
+    if (sizeError)
+    {
+        m_logFileHandle.close();
         return false;
     }
 
@@ -114,21 +146,27 @@ bool WebLog::start()
         config.appLog->log0("WebLog", LogLevel::DEBUG, "Use threaded queue: %s", config.useThreadedQueue ? "true" : "false");
     }
 
+    if (config.rotateCheckOnStartup)
+    {
+        checkAndExecuteTimeLogRotation();
+        checkAndExecuteSizeLogRotation();
+    }
+
+    if (!m_logFileHandle.is_open())
+    {
+        return false;
+    }
+
+    if (config.rotateOnSchedule)
+    {
+        startLogRotationOnScheduleThread();
+    }
+
     if (config.useThreadedQueue)
     {
-        if (config.rotateCheckOnStartup)
-        {
-            checkAndExecuteTimeLogRotation();
-            checkAndExecuteSizeLogRotation();
-        }
-
-        if (config.rotateOnSchedule)
-        {
-            startLogRotationOnScheduleThread();
-        }
-
         m_logQueue.setMaxItems(config.queueMaxItems);
         // Create and start the logging thread
+        m_queueThreadRunning.store(true);
         m_queueThread = std::thread(
             [this]()
             {
@@ -137,9 +175,10 @@ bool WebLog::start()
                 pthread_setname_np(pthread_self(), "WebLog:Print");
 #endif
 
-                for (;;)
+                // Finish all accepted entries when destruction stops admission.
+                while (m_queueThreadRunning.load() || !m_logQueue.empty())
                 {
-                    std::shared_ptr<boost::property_tree::ptree> logEntry = m_logQueue.pop(500);
+                    std::shared_ptr<boost::property_tree::ptree> logEntry = m_logQueue.pop(25);
                     if (logEntry)
                     {
                         printLogToFile(logEntry.get());
@@ -152,6 +191,13 @@ bool WebLog::start()
 
 bool WebLog::log(const boost::property_tree::ptree &logValues)
 {
+    {
+        std::unique_lock<std::mutex> lock(m_logPrintMutex);
+        if (!m_logFileHandle.is_open())
+        {
+            return false;
+        }
+    }
     if (config.useThreadedQueue)
     {
         return m_logQueue.push(std::make_shared<boost::property_tree::ptree>(logValues), config.queueMaxInsertWaitTimeInMS);
@@ -180,22 +226,28 @@ void WebLog::startLogRotationOnScheduleThread()
             pthread_setname_np(pthread_self(), "WebLog:Rotate");
 #endif
 
+            std::unique_lock<std::mutex> lock(m_rotationMutex);
             while (m_rotationThreadRunning.load())
             {
-                // Check rotation schedule every minute
-                std::this_thread::sleep_for(std::chrono::minutes(1));
-
-                if (m_rotationThreadRunning.load())
+                // The predicate also handles spurious notifications.
+                if (m_rotationWake.wait_for(lock, std::chrono::minutes(1), [this] { return !m_rotationThreadRunning.load(); }))
                 {
-                    checkAndExecuteTimeLogRotation();
+                    break;
                 }
+                lock.unlock();
+                checkAndExecuteTimeLogRotation();
+                lock.lock();
             }
         });
 }
 
 void WebLog::stopLogRotationOnScheduleThread()
 {
-    m_rotationThreadRunning.store(false);
+    {
+        std::unique_lock<std::mutex> lock(m_rotationMutex);
+        m_rotationThreadRunning.store(false);
+    }
+    m_rotationWake.notify_all();
     if (m_rotationThread.joinable())
     {
         m_rotationThread.join();
@@ -204,9 +256,22 @@ void WebLog::stopLogRotationOnScheduleThread()
 
 void WebLog::checkAndExecuteTimeLogRotation()
 {
+    if (!config.rotateOnSchedule)
+    {
+        return;
+    }
     // Get current time
     std::time_t now = std::time(nullptr);
-    std::tm *localTime = std::localtime(&now);
+    std::tm timeInfo{};
+#ifdef _WIN32
+    if (localtime_s(&timeInfo, &now) != 0)
+#else
+    if (localtime_r(&now, &timeInfo) == nullptr)
+#endif
+    {
+        return;
+    }
+    const std::tm *localTime = &timeInfo;
 
     // Check if current time matches the rotation schedule
     // has_value() means the field was specified (not "*")
@@ -231,15 +296,26 @@ void WebLog::checkAndExecuteTimeLogRotation()
 
 void WebLog::checkAndExecuteSizeLogRotation()
 {
+    std::unique_lock<std::mutex> lock(m_logPrintMutex);
     // Check if the current log file size exceeds the maximum allowed size
     if (config.rotateOnSize && config.m_maxFileSize > 0 && m_logCurrentSize > config.m_maxFileSize && m_logFileHandle.is_open())
     {
-        forceLogRotation();
+        rotateLogFile();
     }
 }
 
 void WebLog::forceLogRotation()
 {
+    std::unique_lock<std::mutex> lock(m_logPrintMutex);
+    rotateLogFile();
+}
+
+void WebLog::rotateLogFile()
+{
+    if (!m_logFileHandle.is_open())
+    {
+        return;
+    }
     // Log the rotation event
     if (config.appLog)
     {
@@ -247,22 +323,27 @@ void WebLog::forceLogRotation()
         config.appLog->log0("WebLog", LogLevel::INFO, "Rotating log file: %s", logPath.c_str());
     }
 
-    // Perform rotation logic here...
-
-    // Nothing on the log printer now:
-    std::unique_lock<std::mutex> lockInsert(m_logPrintMutex);
-
     // Close current log file
     m_logFileHandle.close();
 
     // Rotate existing files
-    for (unsigned int i = config.maxBackups; i > 0; --i)
+    std::error_code error;
+    for (unsigned int i = config.maxBackups; i > 1; --i)
     {
         std::string oldFile = config.logDirectory + "/" + config.logFile + "." + std::to_string(i - 1);
         std::string newFile = config.logDirectory + "/" + config.logFile + "." + std::to_string(i);
-        if (std::filesystem::exists(oldFile))
+        if (std::filesystem::exists(oldFile, error) && !error)
         {
-            std::filesystem::rename(oldFile, newFile);
+            // Remove the destination first for platforms where rename cannot replace it.
+            std::filesystem::remove(newFile, error);
+            if (!error)
+            {
+                std::filesystem::rename(oldFile, newFile, error);
+            }
+        }
+        if (error)
+        {
+            break;
         }
     }
 
@@ -270,18 +351,36 @@ void WebLog::forceLogRotation()
     std::string currentLogPath = config.logDirectory + "/" + config.logFile;
     std::string backupLogPath = config.logDirectory + "/" + config.logFile + ".1";
 
-    if (std::filesystem::exists(currentLogPath))
+    if (!error && config.maxBackups > 0)
     {
-        std::filesystem::rename(currentLogPath, backupLogPath);
+        std::filesystem::remove(backupLogPath, error);
+        if (!error)
+        {
+            std::filesystem::rename(currentLogPath, backupLogPath, error);
+        }
     }
 
-    // Reopen the log file
-    m_logFileHandle.open(currentLogPath, std::ios::app);
-    m_logCurrentSize = 0;
+    if (error && config.appLog)
+    {
+        config.appLog->log0("WebLog", LogLevel::ERROR, "Failed to rotate log file '%s': %s", currentLogPath.c_str(), error.message().c_str());
+    }
+
+    // Preserve the current file on rotation failure; zero backups means truncation.
+    m_logFileHandle.open(currentLogPath, !error && config.maxBackups == 0 ? std::ios::out | std::ios::trunc : std::ios::out | std::ios::app);
 
     if (!m_logFileHandle.is_open())
     {
-        throw std::runtime_error("Failed to reopen log file after rotation");
+        if (config.appLog)
+        {
+            config.appLog->log0("WebLog", LogLevel::ERROR, "Failed to reopen log file '%s'", currentLogPath.c_str());
+        }
+        return;
+    }
+
+    m_logCurrentSize = std::filesystem::file_size(currentLogPath, error);
+    if (error)
+    {
+        m_logCurrentSize = 0;
     }
 
     // Set permissions to 0600
@@ -344,9 +443,16 @@ void WebLog::printLogToFile(const boost::property_tree::ptree *value)
             requestLine = Mantids30::Core::Helpers::Encoders::toURL(requestLine, Mantids30::Core::Helpers::Encoders::Type::QUOTEPRINT_ENCODING);
 
             // Convert timestamp to the required format (e.g., "10/Oct/2023:13:55:36")
-            struct tm *timeinfo = std::localtime(&timestamp);
-            char buffer[120];
-            strftime(buffer, sizeof(buffer), "%d/%b/%Y:%H:%M:%S", timeinfo);
+            struct tm timeinfo{};
+            char buffer[120] = "-";
+#ifdef _WIN32
+            if (localtime_s(&timeinfo, &timestamp) == 0)
+#else
+            if (localtime_r(&timestamp, &timeinfo) != nullptr)
+#endif
+            {
+                strftime(buffer, sizeof(buffer), "%d/%b/%Y:%H:%M:%S", &timeinfo);
+            }
             std::string formattedTimestamp(buffer);
 
             // Construct the Combined Log Format line

@@ -182,6 +182,11 @@ void AppLog::printStandardLog(LogLevel logLevel, FILE *fp, string_view _module, 
 
 void AppLog::log(std::string_view module, std::string_view user, std::string_view ip, LogLevel logLevel, const uint32_t &outSize, const char *fmtLog, ...)
 {
+    // A zero-sized formatting buffer cannot supply a terminated log message.
+    if (outSize == 0)
+    {
+        return;
+    }
     std::unique_lock<std::mutex> lock(m_logMutex);
     char *buffer = new char[outSize];
     if (!buffer)

@@ -76,11 +76,21 @@ void LogBase::printDate(FILE *fp) const
 {
     char xdate[64] = "";
     time_t x = time(nullptr);
-    struct tm *tmp = localtime(&x);
-#ifndef _WIN32
-    strftime(xdate, 64, "%Y-%m-%dT%H:%M:%S%z", tmp);
+    // Each logger needs its own calendar buffer when other threads format dates.
+    struct tm tmp{};
+#ifdef _WIN32
+    if (localtime_s(&tmp, &x) != 0)
 #else
-    strftime(xdate, 64, "%Y-%m-%dT%H:%M:%S", tmp);
+    if (localtime_r(&x, &tmp) == nullptr)
+#endif
+    {
+        fprintf(fp, "%s", fieldSeparator.c_str());
+        return;
+    }
+#ifndef _WIN32
+    strftime(xdate, 64, "%Y-%m-%dT%H:%M:%S%z", &tmp);
+#else
+    strftime(xdate, 64, "%Y-%m-%dT%H:%M:%S", &tmp);
 #endif
     fprintf(fp, "%s%s", xdate, fieldSeparator.c_str());
 }
