@@ -297,7 +297,10 @@ Mantids30::Protocol::HTTP::HTTPv1_Client::PostMIMERequest Mantids30::Protocol::H
     setClientRequest(hostName, uriPath);
 
     clientRequest.requestLine.setHTTPMethod("POST");
-    clientRequest.content.setContainerType(Mantids30::Protocol::HTTP::Content::ContainerType::MIME);
+    if (!clientRequest.content.setContainerType(Mantids30::Protocol::HTTP::Content::ContainerType::MIME))
+    {
+        return req;
+    }
 
     req.urlVars = std::dynamic_pointer_cast<Mantids30::Protocol::HTTP::URLVars>(clientRequest.requestLine.urlVars());
     req.postVars = clientRequest.content.getMultiPartVars();

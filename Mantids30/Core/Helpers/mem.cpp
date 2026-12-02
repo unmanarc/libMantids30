@@ -5,6 +5,7 @@
 #include <string_view>
 #include <cstring>
 #include <stdexcept>
+#include <utility>
 
 #ifdef _WIN32
 #include <windows.h>
@@ -66,6 +67,30 @@ Mem::BinaryDataContainer::BinaryDataContainer(const size_t &len)
     }
 
     cur = 0;
+}
+
+Mem::BinaryDataContainer::BinaryDataContainer(const BinaryDataContainer &other)
+    : BinaryDataContainer(static_cast<const char *>(other.data), other.length)
+{
+    // Match the existing constructors: allocation failure leaves an empty container.
+    cur = data ? other.cur : 0;
+}
+
+Mem::BinaryDataContainer &Mem::BinaryDataContainer::operator=(const BinaryDataContainer &other)
+{
+    if (this != &other)
+    {
+        // Copy before replacing owned storage so allocation failure preserves this object.
+        BinaryDataContainer copy(other);
+        if (other.length && !copy.data)
+        {
+            return *this;
+        }
+        std::swap(data, copy.data);
+        std::swap(length, copy.length);
+        std::swap(cur, copy.cur);
+    }
+    return *this;
 }
 
 Mem::BinaryDataContainer::~BinaryDataContainer()

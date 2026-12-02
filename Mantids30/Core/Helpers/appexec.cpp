@@ -72,7 +72,7 @@ struct WinExecPIPE
 
 Mantids30::Core::Helpers::AppExec::ExecutionResult Mantids30::Core::Helpers::AppExec::blexec(const ExecutionArgs &cmd)
 {
-    ExecutionResult rt;
+    ExecutionResult rt{"", -1, AppExec::Status::UNKNOWN_ERROR};
 
 #ifdef _WIN32
     ///////////////////////////////////////////////////////////////////////////////////

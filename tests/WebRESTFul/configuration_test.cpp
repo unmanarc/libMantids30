@@ -1,6 +1,7 @@
 #include "test_support.h"
 
 #include <Mantids30/ConfigBuilder/Server_WebRESTFul/config_builder.h>
+#include <Mantids30/ConfigBuilder/Runtime_Logs/config_builder.h>
 #include <Mantids30/Core/Helpers/propertytree.h>
 #include <Mantids30/Server/WebRESTFul/apiproxy_config.h>
 #include <chrono>
@@ -185,6 +186,18 @@ static void checkRESTBuilder(bool explicitResources)
     require(webLog.rotationSchedule.minute == 15 && !webLog.rotationSchedule.hour, "Log rotation defaults or variables failed");
 }
 
+/** @brief Preserve valid limits and report invalid size configuration without exceptions. */
+static void checkWebLogSizeFailures()
+{
+    Mantids30::Runtime::Logs::WebLog::Config config;
+    require(config.setMaxFileSize("1KB") && config.getMaxFileSize() == 1024, "Cannot set log size");
+    require(!config.setMaxFileSize("invalid") && config.getMaxFileSize() == 1024, "Invalid log size replaced the existing limit");
+    require(config.setMaxFileSize("0") && config.getMaxFileSize() == 0, "Zero log size must be valid");
+    boost::property_tree::ptree invalid;
+    invalid.put("Logs.MaxFileSize", "invalid");
+    require(!Mantids30::ConfigBuilder::Runtime_Logs::Builder::createWebLog(nullptr, invalid), "Invalid log size must fail before opening the log");
+}
+
 } // namespace WebRESTFulTests::ConfigurationTests
 
 /** @brief Run configuration substitution regressions. */
@@ -196,6 +209,7 @@ int main()
         checkStringReads();
         checkTypedReads();
         checkProxy();
+        checkWebLogSizeFailures();
         checkRESTBuilder(true);
         checkRESTBuilder(false);
         std::cout << "Configuration substitution checks passed\n";

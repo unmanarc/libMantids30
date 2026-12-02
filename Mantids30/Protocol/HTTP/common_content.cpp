@@ -257,29 +257,44 @@ std::shared_ptr<Mantids30::Core::Memory::Abstract::Vars> Mantids30::Protocol::HT
     return vars;
 }
 
-void Mantids30::Protocol::HTTP::Content::setContainerType(const Mantids30::Protocol::HTTP::Content::ContainerType &value)
+bool Mantids30::Protocol::HTTP::Content::setContainerType(const Mantids30::Protocol::HTTP::Content::ContainerType &value)
 {
-    m_containerType = value;
     if (m_usingInternalOutStream)
     {
-        switch (m_containerType)
+        // Preserve the current container until its replacement has been created.
+        std::shared_ptr<Mantids30::Core::Memory::Streams::StreamableObject> container;
+        switch (value)
         {
         case ContainerType::MIME:
-            m_contentStreamableObject = Mantids30::Protocol::MIME::MIME_Message::create();
-            std::dynamic_pointer_cast<Mantids30::Protocol::MIME::MIME_Message>(m_contentStreamableObject)->setMultiPartType("multipart/form-data");
-            break;
-        case ContainerType::URL:
-            m_contentStreamableObject = URLVars::create();
-            break;
-        case ContainerType::JSON:
-            m_contentStreamableObject = std::make_shared<Mantids30::DataFormat::JSON::StreamableJSON>();
-            break;
-        case ContainerType::BIN:
-            m_contentStreamableObject = std::make_shared<Mantids30::Core::Memory::Containers::B_Chunks>();
+        {
+            auto mime = Mantids30::Protocol::MIME::MIME_Message::create();
+            if (!mime)
+            {
+                return false;
+            }
+            mime->setMultiPartType("multipart/form-data");
+            container = mime;
             break;
         }
-        m_contentStreamableObject->setWriteTargetSize(m_expectedContentSize);
+        case ContainerType::URL:
+            container = URLVars::create();
+            break;
+        case ContainerType::JSON:
+            container = std::make_shared<Mantids30::DataFormat::JSON::StreamableJSON>();
+            break;
+        case ContainerType::BIN:
+            container = std::make_shared<Mantids30::Core::Memory::Containers::B_Chunks>();
+            break;
+        }
+        if (!container)
+        {
+            return false;
+        }
+        container->setWriteTargetSize(m_expectedContentSize);
+        m_contentStreamableObject = container;
     }
+    m_containerType = value;
+    return true;
 }
 
 void Mantids30::Protocol::HTTP::Content::setSecurityMaxHttpChunkSize(const uint32_t &value)
@@ -392,21 +407,21 @@ void Mantids30::Protocol::HTTP::Content::setTrailerBytesContent(const std::share
 
 void Mantids30::Protocol::HTTP::Content::setStreamableObject(const std::shared_ptr<Mantids30::Core::Memory::Streams::StreamableObject> &outDataContainer)
 {
-    // This stream has been setted up before...
-    this->m_usingInternalOutStream = false;
-
-    // The previous stream is destroyed after the assignation...
-    this->m_contentStreamableObject = outDataContainer;
-
     if (!outDataContainer)
     {
-        // Point to empty container...
-        this->m_usingInternalOutStream = true;
-        // Create a new streamable object with the last content type...
-        setContainerType(m_containerType);
+        const bool previousInternal = m_usingInternalOutStream;
+        m_usingInternalOutStream = true;
+        if (!setContainerType(m_containerType))
+        {
+            // Preserve the stream and report failure through its existing write status.
+            m_usingInternalOutStream = previousInternal;
+            m_contentStreamableObject->writeStatus.succeed = false;
+        }
     }
     else
     {
+        m_usingInternalOutStream = false;
+        m_contentStreamableObject = outDataContainer;
         m_contentStreamableObject->setWriteTargetSize(m_expectedContentSize);
     }
 }

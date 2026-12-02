@@ -178,7 +178,8 @@ protected:
     Mantids30::Core::Memory::Streams::SubParser::ParseResult parse() override;
 
 private:
-    void parseSubValues(const std::shared_ptr<MIME_HeaderOption> &opt, const std::string &strName);
+    /** @brief Parse subvalues, returning false if marker generation fails. */
+    bool parseSubValues(const std::shared_ptr<MIME_HeaderOption> &opt, const std::string &strName);
 
     std::shared_ptr<MIME_HeaderOption> m_lastOpt;
     bool parseOptionValue(const std::string& optionValue);

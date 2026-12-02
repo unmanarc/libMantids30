@@ -51,6 +51,15 @@ bool APIServer_ClientHandler::onWebSocketHTTPClientHeadersReceived()
         return false;
     }
 
+    // Generate the identifier before accepting the handshake so failure can be reported.
+    const auto sessionId = Mantids30::Core::Helpers::Random::createRandomString(16);
+    if (!sessionId)
+    {
+        sessionCleanup();
+        serverResponse.status.setCode(Mantids30::Protocol::HTTP::Status::Code::S_500_INTERNAL_SERVER_ERROR);
+        return false;
+    }
+    m_webSocketSessionId = *sessionId;
     return true;
 }
 
@@ -60,8 +69,6 @@ void APIServer_ClientHandler::onWebSocketConnectionEstablished()
     {
         return;
     }
-
-    m_webSocketSessionId = Mantids30::Core::Helpers::Random::createRandomString(16);
 
     Mantids30::Server::WebRESTFul::WebSocket::WebSocketConnection *connection = new Mantids30::Server::WebRESTFul::WebSocket::WebSocketConnection;
     connection->webSocketHTTPServer = this;

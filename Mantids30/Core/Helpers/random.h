@@ -1,5 +1,6 @@
 #pragma once
 
+#include <optional>
 #include <random>
 #include <string>
 
@@ -12,14 +13,18 @@ public:
      * @brief createRandomString Create a Secure Random String (letters and numbers)
      * @param length output lenght
      * @return random string with letters (mayus/minus) and numbers
+     * @note Returns std::nullopt for an unsupported length or RNG failure; zero length
+     *       returns an engaged optional containing an empty string.
      */
-    static std::string createRandomString(std::string::size_type length);
+    [[nodiscard]] static std::optional<std::string> createRandomString(std::string::size_type length);
     /**
      * @brief createRandomHexString Create a Random String (hexadecimal characters only)
-     * @param bytes will generate 2 HEX bytes per byte requested (eg. 2 -> ABCD)
+     * @param length Number of input bytes; each produces two hexadecimal characters.
      * @return random string in hex
+     * @note Returns std::nullopt for an unsupported length or RNG failure; zero length
+     *       returns an engaged optional containing an empty string.
      */
-    static std::string createRandomHexString(std::string::size_type length);
+    [[nodiscard]] static std::optional<std::string> createRandomHexString(std::string::size_type length);
 
     /**
      * @brief createRandomSalt32 Create a random number of 32bit into salt

@@ -1,5 +1,7 @@
 #pragma once
 
+#include <algorithm>
+
 #include <vector>
 
 namespace Mantids30::Core::Helpers {
@@ -16,7 +18,7 @@ namespace Mantids30::Core::Helpers {
 template<typename T>
 bool contains(const std::vector<T> &haystack, const T &needle)
 {
-    return find(haystack.begin(), haystack.end(), needle) != haystack.end();
+    return std::find(haystack.begin(), haystack.end(), needle) != haystack.end();
 }
 
 } // namespace Mantids30::Core::Helpers

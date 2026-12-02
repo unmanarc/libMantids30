@@ -200,6 +200,11 @@ Mantids30::Server::WebRESTFul::Engine *Mantids30::ConfigBuilder::Server_WebRESTF
         webServer->config.rpcLog = rpcLog;
         // Setup the WEB Log:
         webServer->config.webLog = Mantids30::ConfigBuilder::Runtime_Logs::Builder::createWebLog(appLog, config, vars);
+        if (!webServer->config.webLog)
+        {
+            delete webServer;
+            return nullptr;
+        }
 
         appLog->log0(__func__, LogLevel::DEBUG, "[%p] %s service listeners configured", reinterpret_cast<void *>(webServer), serviceName.c_str());
 

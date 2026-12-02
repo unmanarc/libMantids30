@@ -228,7 +228,7 @@ bool Socket_Stream::readFull(void *data, const size_t &expectedDataBytesCount, s
     // We received complete:
     return true;
 }
-void Socket_Stream::deriveConnectionName()
+bool Socket_Stream::deriveConnectionName()
 {
     std::string rpcClientKey;
     std::string remotePair = getRemotePairStr();
@@ -243,9 +243,15 @@ void Socket_Stream::deriveConnectionName()
     }
 
     // Multiple client connection using this peer name? give a random suffix...
-    rpcClientKey = peerName + "?" + Mantids30::Core::Helpers::Random::createRandomHexString(8);
+    const auto suffix = Mantids30::Core::Helpers::Random::createRandomHexString(8);
+    if (!suffix)
+    {
+        return false;
+    }
+    rpcClientKey = peerName + "?" + *suffix;
 
     setConnectionName(rpcClientKey);
+    return true;
 }
 
 void Socket_Stream::writeDeSync()

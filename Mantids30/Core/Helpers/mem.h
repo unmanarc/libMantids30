@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstring>
+#include <limits>
 #include <string>
 
 namespace Mantids30::Core::Helpers {
@@ -13,7 +14,7 @@ namespace Mantids30::Core::Helpers {
 #define KB_MULT (1024)
 #define MB_MULT (KB_MULT * 1024)
 #define GB_MULT (MB_MULT * 1024)
-#define TB_MULT (GB_MULT * 1024)
+#define TB_MULT (GB_MULT * 1024ULL)
 
 
 #ifdef HAVE_EXPLICIT_BZERO
@@ -55,6 +56,19 @@ public:
         BinaryDataContainer(const size_t &len);
 
         /**
+         * @brief Copy the bytes and append position into independently owned storage.
+         * @note Allocation failure leaves an empty container.
+         */
+        BinaryDataContainer(const BinaryDataContainer &other);
+
+        /**
+         * @brief Replace the contents with an independent copy, preserving self-assignment.
+         * @return This container.
+         * @note Allocation failure leaves this container unchanged.
+         */
+        BinaryDataContainer &operator=(const BinaryDataContainer &other);
+
+        /**
          * Destroys the BinaryDataContainer and frees the memory used by its data.
          */
         ~BinaryDataContainer();
@@ -66,8 +80,8 @@ public:
          */
         [[nodiscard]] std::string toString() const
         {
-            std::string str(static_cast<char *>(data), length);
-            return str;
+            // Empty containers have no allocated data pointer.
+            return length ? std::string(static_cast<char *>(data), length) : std::string();
         }
 
         /**

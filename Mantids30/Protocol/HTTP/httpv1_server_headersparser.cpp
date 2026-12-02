@@ -151,7 +151,11 @@ bool Mantids30::Protocol::HTTP::HTTPv1_Server::setupContentHandling(size_t &cont
     {
         if (boost::icontains(contentType, "multipart/form-data"))
         {
-            clientRequest.content.setContainerType(Mantids30::Protocol::HTTP::Content::ContainerType::MIME);
+            if (!clientRequest.content.setContainerType(Mantids30::Protocol::HTTP::Content::ContainerType::MIME))
+            {
+                serverResponse.status.setCode(Mantids30::Protocol::HTTP::Status::Code::S_500_INTERNAL_SERVER_ERROR);
+                return false;
+            }
             clientRequest.content.getMultiPartVars()->setMultiPartBoundary(clientRequest.headers.getOptionByName("Content-Type")->getSubVar("boundary"));
         }
         else if (boost::icontains(contentType, "application/x-www-form-urlencoded"))

@@ -82,7 +82,10 @@ bool MIME_Sub_Header::add(const std::string &optionName, const std::string &opti
         }
 
         optP->setOrigName(optionName);
-        parseSubValues(optP, optionValue);
+        if (!parseSubValues(optP, optionValue))
+        {
+            return false;
+        }
 
         if (!addHeaderOption(optP))
         {
@@ -93,7 +96,10 @@ bool MIME_Sub_Header::add(const std::string &optionName, const std::string &opti
     else if (state == 1 && m_lastOpt)
     {
         optP = m_lastOpt;
-        parseSubValues(optP, optionValue);
+        if (!parseSubValues(optP, optionValue))
+        {
+            return false;
+        }
     }
     return true;
 }
@@ -201,13 +207,18 @@ Mantids30::Core::Memory::Streams::SubParser::ParseResult MIME_Sub_Header::parse(
 }
 
 
-void MIME_Sub_Header::parseSubValues(const std::shared_ptr<MIME_HeaderOption> &opt, const std::string &strName)
+bool MIME_Sub_Header::parseSubValues(const std::shared_ptr<MIME_HeaderOption> &opt, const std::string &strName)
 {
     // hello weo; doaie; fa = "hello world;" hehe; asd=399; aik=""
     std::vector<std::string> vStaticTexts;
     std::string sVarValues = strName;
     // TODO: find a way to do this easier...
-    std::string secureReplace = Mantids30::Core::Helpers::Random::createRandomString(16);
+    const auto random = Mantids30::Core::Helpers::Random::createRandomString(16);
+    if (!random)
+    {
+        return false;
+    }
+    const std::string &secureReplace = *random;
     opt->setOrigValue(sVarValues);
 
     boost::trim(sVarValues);
@@ -302,6 +313,7 @@ void MIME_Sub_Header::parseSubValues(const std::shared_ptr<MIME_HeaderOption> &o
             first = false;
         }
     }
+    return true;
 }
 
 bool MIME_Sub_Header::parseOptionValue(const std::string& line)

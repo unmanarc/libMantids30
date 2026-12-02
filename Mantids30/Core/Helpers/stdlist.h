@@ -1,5 +1,7 @@
 #pragma once
 
+#include <algorithm>
+
 #include <list>
 #include <string>
 
@@ -16,10 +18,11 @@ namespace Mantids30::Core::Helpers {
 template<typename T>
 bool contains(const std::list<T> &haystack, const T &needle)
 {
-    return find(haystack.begin(), haystack.end(), needle) != haystack.end();
+    return std::find(haystack.begin(), haystack.end(), needle) != haystack.end();
 }
 
-std::string listToString(const std::list<std::string> &a)
+/** @brief Join list entries with a trailing newline after each entry. */
+inline std::string listToString(const std::list<std::string> &a)
 {
     std::string result;
 

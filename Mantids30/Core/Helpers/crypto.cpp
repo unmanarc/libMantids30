@@ -3,6 +3,7 @@
 #include "random.h"
 #include "defines.h"
 
+#include <climits>
 #include <cstring>
 #include <openssl/aes.h>
 #include <openssl/evp.h>
@@ -14,10 +15,18 @@
 
 using namespace Mantids30::Core::Helpers;
 
+Crypto::Crypto() = default;
+
 std::optional<std::string> Crypto::AES256EncryptB64(const unsigned char *input, const size_t &inputLen, const char *key, const size_t &keyLen)
 {
     std::string out;
     bool ok = false;
+
+    // OpenSSL accepts int lengths; keep allocation arithmetic within size_t as well.
+    if (inputLen > static_cast<size_t>(INT_MAX) - 32 || keyLen > static_cast<size_t>(INT_MAX))
+    {
+        return std::nullopt;
+    }
 
     // Create the random salt (128bit) and derived Key (256bit)...
     uint8_t salt[128 / 8], derivedKey[256 / 8];
@@ -29,16 +38,18 @@ std::optional<std::string> Crypto::AES256EncryptB64(const unsigned char *input, 
 
     if (!ctx)
     {
-        return out;
+        return std::nullopt;
     }
 
     // Derive the key...
     if (PKCS5_PBKDF2_HMAC(key, safe_cast_or<int>(keyLen, 0), salt, sizeof(salt), 100000, EVP_sha256(), sizeof(derivedKey), derivedKey) == 1)
     {
         // Initialize the encryption...
-        if ((err = EVP_EncryptInit_ex(ctx, EVP_aes_256_gcm(), nullptr, derivedKey, salt)) == 1)
+        if ((err = EVP_EncryptInit_ex(ctx, EVP_aes_256_gcm(), nullptr, nullptr, nullptr)) == 1)
         {
-            if (EVP_CIPHER_CTX_ctrl(ctx, EVP_CTRL_GCM_SET_IVLEN, 16, nullptr))
+            // Set the IV length before assigning the key and IV.
+            if (EVP_CIPHER_CTX_ctrl(ctx, EVP_CTRL_GCM_SET_IVLEN, 16, nullptr) == 1 &&
+                EVP_EncryptInit_ex(ctx, nullptr, nullptr, derivedKey, salt) == 1)
             {
                 int len;
                 size_t cipherOutLength = 32;
@@ -87,22 +98,25 @@ std::optional<std::string> Crypto::AES256EncryptB64(std::string_view input, cons
 
 std::shared_ptr<Mem::BinaryDataContainer> Crypto::AES256DecryptB64ToBin(std::string_view input, const char *key, const size_t &keyLen)
 {
-    bool ok;
+    bool ok = false;
 
+    if (input.empty() || input.size() > static_cast<size_t>(INT_MAX) || keyLen > static_cast<size_t>(INT_MAX))
+    {
+        return nullptr;
+    }
     std::shared_ptr<Mem::BinaryDataContainer> r = std::make_shared<Mem::BinaryDataContainer>(input.size());
-
+    // Only successfully decrypted bytes contribute to the output length.
+    r->length = 0;
     if (!r->data)
     {
-        return r;
+        return nullptr;
     }
 
     std::shared_ptr<Mem::BinaryDataContainer> dec = Mantids30::Core::Helpers::Encoders::decodeFromBase64ToBin(input);
 
-    if (dec->data && dec->cur >= 32)
+    if (dec->data && dec->length >= 32)
     {
         uint8_t salt[128 / 8], derivedKey[256 / 8], gcmTag[16];
-        // unsigned char * encryptedData = (static_cast<unsigned char *>(dec->data))+32;
-        // uint64_t encryptedDataLen;
         memcpy(salt, dec->data, 16);
         memcpy(gcmTag, (static_cast<unsigned char *>(dec->data)) + 16, 16);
 
@@ -111,19 +125,20 @@ std::shared_ptr<Mem::BinaryDataContainer> Crypto::AES256DecryptB64ToBin(std::str
 
         if (!ctx)
         {
-            return r;
+            return nullptr;
         }
 
         // Derive the key...
         if (PKCS5_PBKDF2_HMAC(key, safe_cast_or<int>(keyLen, 0), salt, sizeof(salt), 100000, EVP_sha256(), sizeof(derivedKey), derivedKey) == 1)
         {
-            // Initialize the encryption...
-            if ((err = EVP_DecryptInit_ex(ctx, EVP_aes_256_gcm(), nullptr, derivedKey, salt)) == 1)
+            // Initialize decryption without assigning the IV until its length is configured.
+            if ((err = EVP_DecryptInit_ex(ctx, EVP_aes_256_gcm(), nullptr, nullptr, nullptr)) == 1)
             {
-                if (EVP_CIPHER_CTX_ctrl(ctx, EVP_CTRL_GCM_SET_IVLEN, 16, nullptr))
+                if (EVP_CIPHER_CTX_ctrl(ctx, EVP_CTRL_GCM_SET_IVLEN, 16, nullptr) == 1 &&
+                    EVP_DecryptInit_ex(ctx, nullptr, nullptr, derivedKey, salt) == 1)
                 {
                     int len = -1;
-                    if (EVP_DecryptUpdate(ctx, static_cast<unsigned char *>(r->data), &len, static_cast<unsigned char *>(dec->data) + 32, dec->cur - 32) == 1 && len >= 0)
+                    if (EVP_DecryptUpdate(ctx, static_cast<unsigned char *>(r->data), &len, static_cast<unsigned char *>(dec->data) + 32, dec->length - 32) == 1 && len >= 0)
                     {
                         r->cur += len;
 
@@ -134,14 +149,9 @@ std::shared_ptr<Mem::BinaryDataContainer> Crypto::AES256DecryptB64ToBin(std::str
                                 r->cur += len;
 
                                 // OK...
-                                ok = false;
+                                ok = true;
                             }
                         }
-                    }
-                    else
-                    {
-                        int o = 0;
-                        o++;
                     }
                 }
             }
@@ -151,6 +161,7 @@ std::shared_ptr<Mem::BinaryDataContainer> Crypto::AES256DecryptB64ToBin(std::str
 
     if (ok)
     {
+        r->length = r->cur;
         return r;
     }
     return nullptr;
@@ -178,6 +189,12 @@ std::string Crypto::AES256EncryptB64_v0ld(const unsigned char *input, size_t inp
     std::string out;
     SET_OK_BOOLEAN(ok, false);
 
+    // The IV is backed by the fixed 16-byte salt stored in the existing format.
+    if (ivLength <= 0 || ivLength > 16 || inputLen > static_cast<size_t>(INT_MAX) - 32 || keyLen > static_cast<size_t>(INT_MAX))
+    {
+        return out;
+    }
+
     // Create the random salt (128bit) and derived Key (256bit)...
     uint8_t salt[128 / 8], derivedKey[256 / 8];
 
@@ -195,9 +212,10 @@ std::string Crypto::AES256EncryptB64_v0ld(const unsigned char *input, size_t inp
     if (PKCS5_PBKDF2_HMAC(key, keyLen, salt, sizeof(salt), 100000, EVP_sha256(), sizeof(derivedKey), derivedKey) == 1)
     {
         // Initialize the encryption...
-        if ((err = EVP_EncryptInit_ex(ctx, EVP_aes_256_gcm(), nullptr, derivedKey, salt)) == 1)
+        if ((err = EVP_EncryptInit_ex(ctx, EVP_aes_256_gcm(), nullptr, nullptr, nullptr)) == 1)
         {
-            if (EVP_CIPHER_CTX_ctrl(ctx, EVP_CTRL_GCM_SET_IVLEN, ivLength, nullptr))
+            if (EVP_CIPHER_CTX_ctrl(ctx, EVP_CTRL_GCM_SET_IVLEN, ivLength, nullptr) == 1 &&
+                EVP_EncryptInit_ex(ctx, nullptr, nullptr, derivedKey, salt) == 1)
             {
                 int len;
                 uint32_t cipherOutLength = 32;

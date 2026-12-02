@@ -40,8 +40,9 @@ bool Mantids30::Core::Helpers::File::writeStringToFile(const std::string &filePa
     if (outfile.is_open())
     {
         outfile << content;
+        // Closing flushes buffered data and can fail even after a successful open.
         outfile.close();
-        return true;
+        return !outfile.fail();
     }
     return false;
 }

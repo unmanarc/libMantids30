@@ -12,6 +12,8 @@
 #include <boost/algorithm/string/predicate.hpp>
 #include <boost/algorithm/string/split.hpp>
 #include <fstream>
+#include <sys/utsname.h>
+#include <unistd.h>
 
 using namespace boost;
 using namespace boost::algorithm;
@@ -22,12 +24,14 @@ using namespace Mantids30::Core::Helpers;
 
 OS::LocalSysInfo OS::getLocalSystemInfo()
 {
-    LocalSysInfo x;
+    LocalSysInfo x{};
 
 #ifndef _WIN32
-    char hostname[1024 + 1];
-    gethostname(hostname, 1024);
-    x.hostname = hostname;
+    char hostname[1024 + 1]{};
+    if (gethostname(hostname, 1024) == 0)
+    {
+        x.hostname = hostname;
+    }
 #else
     char buffer[1024 + 1];
     ZeroMemory(buffer, 1025);
@@ -73,43 +77,13 @@ OS::LocalSysInfo OS::getLocalSystemInfo()
     x.operatingSystemName = name;
     x.operatingSystemVersion = version;
 
-    // Get Kernel Version:
-    infile.open("/proc/version");
-    if (infile.is_open())
+    // Query the architecture directly; a kernel version suffix is not an architecture.
+    struct utsname systemInfo{};
+    if (uname(&systemInfo) == 0)
     {
-        std::string lineInFile;
-        if (std::getline(infile, lineInFile, '\n'))
-        {
-            std::vector<std::string> versionParts;
-            split(versionParts, lineInFile, is_any_of(" "), token_compress_on);
-            if (versionParts.size() >= 3)
-            {
-                char *kernelFullVersion = strdup(versionParts.at(2).c_str());
-
-                char *pos1 = nullptr, *pos2 = nullptr;
-                if ((pos1 = strrchr(kernelFullVersion, '.')) || (pos2 = strrchr(kernelFullVersion, '-')))
-                {
-                    char *arch = (pos1 > pos2 ? pos1 : pos2);
-                    arch[0] = 0;
-                    arch++;
-
-                    x.processorArchitectureName = boost::to_upper_copy(std::string(arch));
-
-                    if (icontains(x.processorArchitectureName, "64"))
-                    {
-                        x.processorArchitectureBits = 64;
-                    }
-                    else
-                    {
-                        x.processorArchitectureBits = 32;
-                    }
-
-                    x.operatingSystemVersion += " (Kernel " + std::string(kernelFullVersion) + ")";
-                }
-                free(kernelFullVersion);
-            }
-        }
-        infile.close();
+        x.processorArchitectureName = boost::to_upper_copy(std::string(systemInfo.machine));
+        x.processorArchitectureBits = icontains(x.processorArchitectureName, "64") || x.processorArchitectureName == "S390X" ? 64 : 32;
+        x.operatingSystemVersion += " (Kernel " + std::string(systemInfo.release) + ")";
     }
 
     // Get Processor Count:

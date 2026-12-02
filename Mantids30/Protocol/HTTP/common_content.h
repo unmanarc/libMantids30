@@ -127,8 +127,9 @@ public:
     /**
      * @brief setContainerType Set Container Content Data Type (URL/MIME/BIN)
      * @param value type
+     * @return False if container creation fails, preserving the previous container and type.
      */
-    void setContainerType(const ContainerType &value);
+    bool setContainerType(const ContainerType &value);
     /**
      * @brief getContainerType Get container content data type (URL/MIME/BIN)
      * @return type

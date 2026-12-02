@@ -488,6 +488,11 @@ bool Socket_TLS::TLSKeyParameters::loadCAFromPEMMemory(const char *caCrtPEMData,
         throw std::runtime_error("Can't load a CA into memory if there is a established CA path.");
     }
 
+    const auto fileSuffix = suffix ? std::make_optional(std::string(suffix)) : Mantids30::Core::Helpers::Random::createRandomHexString(8);
+    if (!fileSuffix)
+    {
+        return false;
+    }
     m_TLSCertificateAuthorityMemory = caCrtPEMData;
     std::string fsDirectoryPath;
 
@@ -499,7 +504,7 @@ bool Socket_TLS::TLSKeyParameters::loadCAFromPEMMemory(const char *caCrtPEMData,
     fsDirectoryPath = "/tmp";
 #endif
 
-    m_TLSCertificateAuthorityPath = fsDirectoryPath + std::string(FS_DIRSLASH) + "ca_" + (suffix ? std::string(suffix) : Mantids30::Core::Helpers::Random::createRandomHexString(8)) + ".crt";
+    m_TLSCertificateAuthorityPath = fsDirectoryPath + std::string(FS_DIRSLASH) + "ca_" + *fileSuffix + ".crt";
 
     Mantids30::Core::Memory::Streams::StreamableFile sFile;
     if (sFile.open(m_TLSCertificateAuthorityPath.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0600) == -1)

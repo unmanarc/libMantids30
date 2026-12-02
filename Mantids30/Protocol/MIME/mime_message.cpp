@@ -21,12 +21,17 @@ MIME_Message::MIME_Message(const std::shared_ptr<Mantids30::Core::Memory::Stream
     m_currentSubParser = &m_subFirstBoundary;
 
     renewCurrentPart();
-    setMultiPartBoundary(Mantids30::Core::Helpers::Random::createRandomString(64));
 }
 
 std::shared_ptr<MIME_Message> MIME_Message::create(const std::shared_ptr<StreamableObject> &value)
 {
+    const auto boundary = Mantids30::Core::Helpers::Random::createRandomString(64);
+    if (!boundary)
+    {
+        return nullptr;
+    }
     std::shared_ptr<MIME_Message> x = std::shared_ptr<MIME_Message>(new MIME_Message(value));
+    x->setMultiPartBoundary(*boundary);
     x->initSubParser(&x->m_subFirstBoundary);
     x->initSubParser(&x->m_subEndPBoundary);
     x->m_initialized = x->initProtocol();

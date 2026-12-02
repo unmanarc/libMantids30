@@ -2,8 +2,9 @@
 
 #include <limits>
 #include <stdexcept>
+#include <type_traits>
 
-// Safe Add
+/** @brief Add values, throwing on overflow or underflow. */
 template<typename T>
 T safe_add(T a, T b)
 {
@@ -11,18 +12,18 @@ T safe_add(T a, T b)
     {
         throw std::overflow_error("Safe Add: Overflow detected");
     }
-    if (a < 0 && b < 0 && std::numeric_limits<T>::min() - a > b)
+    if (a < 0 && b < 0 && std::numeric_limits<T>::lowest() - a > b)
     {
         throw std::underflow_error("Safe Add: Underflow detected");
     }
     return a + b;
 }
 
-// Safe Subtract
+/** @brief Subtract values, throwing on overflow or underflow. */
 template<typename T>
 T safe_sub(T a, T b)
 {
-    if (b > 0 && a < std::numeric_limits<T>::min() + b)
+    if (b > 0 && a < std::numeric_limits<T>::lowest() + b)
     {
         throw std::underflow_error("Safe Subtract: Underflow detected");
     }
@@ -33,7 +34,7 @@ T safe_sub(T a, T b)
     return a - b;
 }
 
-// Safe Multiply
+/** @brief Multiply values, throwing on overflow or underflow. */
 template<typename T>
 T safe_mul(T a, T b)
 {
@@ -45,18 +46,18 @@ T safe_mul(T a, T b)
     {
         throw std::overflow_error("Safe Multiply: Overflow detected");
     }
-    if (a > 0 && b < 0 && b < std::numeric_limits<T>::min() / a)
+    if (a > 0 && b < 0 && b < std::numeric_limits<T>::lowest() / a)
     {
         throw std::underflow_error("Safe Multiply: Underflow detected");
     }
-    if (a < 0 && b > 0 && a < std::numeric_limits<T>::min() / b)
+    if (a < 0 && b > 0 && a < std::numeric_limits<T>::lowest() / b)
     {
         throw std::underflow_error("Safe Multiply: Underflow detected");
     }
     return a * b;
 }
 
-// Safe Divide
+/** @brief Divide values, rejecting a zero divisor and signed integer overflow. */
 template<typename T>
 T safe_div(T a, T b)
 {
@@ -64,9 +65,13 @@ T safe_div(T a, T b)
     {
         throw std::invalid_argument("Safe Divide: Division by zero");
     }
-    if (a == std::numeric_limits<T>::min() && b == -1)
+    // Only signed integer division has the minimum / -1 overflow case.
+    if constexpr (std::is_integral_v<T> && std::is_signed_v<T>)
     {
-        throw std::overflow_error("Safe Divide: Overflow detected");
+        if (a == std::numeric_limits<T>::min() && b == -1)
+        {
+            throw std::overflow_error("Safe Divide: Overflow detected");
+        }
     }
     return a / b;
 }
@@ -131,8 +136,8 @@ constexpr bool in_range_17(From value)
             return false;
         }
 
-        // Después de descartar negativos, si To tiene al menos tantos bits,
-        // todos los valores positivos de From caben en To.
+        // After rejecting negatives, a destination with at least as many value bits
+        // can represent every remaining source value.
         if constexpr (ToLimits::digits >= FromLimits::digits)
         {
             return true;

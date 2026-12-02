@@ -127,7 +127,14 @@ std::shared_ptr<Mantids30::Runtime::Logs::WebLog> Mantids30::ConfigBuilder::Runt
 
     // Handle max file size
     std::string maxFileSizeStr = PropertyTree::get<std::string>(config, "Logs.MaxFileSize", "100Mb", vars);
-    log->config.setMaxFileSize(maxFileSizeStr);
+    if (!log->config.setMaxFileSize(maxFileSizeStr))
+    {
+        if (appLog)
+        {
+            appLog->log0(__func__, Mantids30::Runtime::Logs::LogLevel::ERROR, "Invalid maximum web log file size: %s", maxFileSizeStr.c_str());
+        }
+        return nullptr;
+    }
 
     // Handle log format
     std::string logFormatStr = PropertyTree::get<std::string>(config, "Logs.LogFormat", "JSON", vars);

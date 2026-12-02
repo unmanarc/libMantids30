@@ -16,7 +16,7 @@ namespace Mantids30::Core::Helpers {
 template<typename T>
 bool contains(const std::set<T> &haystack, const T &needle)
 {
-    return find(haystack.begin(), haystack.end(), needle) != haystack.end();
+    return haystack.find(needle) != haystack.end();
 }
 
 } // namespace Mantids30::Core::Helpers

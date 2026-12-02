@@ -1,6 +1,7 @@
 #include "totp.h"
 
 #include "encoders.h"
+#include <cstdint>
 #include <cstring>
 #include <ctime>
 #include <openssl/hmac.h>
@@ -18,17 +19,16 @@ std::string TOTP::generateTOTP(const std::string &base32Secret, int position, un
     char hashSHA1[20];      // Array to hold SHA1 hash result
     long dynamicBinaryCode; // Dynamic Binary Code (DBC)
 
-    // Calculate the current Unix timestamp, shifted by the position and interval
-    time_t now = time(nullptr) + (position * interval);
-    uint64_t timeSteps;
-
     // Calculate the number of time steps since Unix epoch
     if (interval == 0)
     {
         interval = 30; // Default time step size is 30 seconds
     }
 
-    timeSteps = now / interval;
+    // Shift the counter with signed arithmetic so previous positions stay in the past.
+    // Normalize the default interval before applying the relative position.
+    const int64_t now = static_cast<int64_t>(time(nullptr));
+    const uint64_t timeSteps = static_cast<uint64_t>(now / interval + static_cast<int64_t>(position));
 
     // Prepare the counter
     std::string counter(sizeof(timeSteps), '\0');
@@ -66,10 +66,15 @@ std::string TOTP::generateTOTP(const std::string &base32Secret, int position, un
 
 bool TOTP::verifyToken(const std::string &base32Secret, const std::string &tokenInput, int aperture, unsigned int interval, unsigned int digits)
 {
-    // Check the input token against all tokens from -aperture to +aperture
-    for (int i = -aperture; i <= aperture; i++)
+    // Reject negative windows before negation and avoid incrementing past INT_MAX.
+    if (aperture < 0)
     {
-        std::string otp = generateTOTP(base32Secret, i, interval, digits);
+        return false;
+    }
+    // Check the input token against all tokens from -aperture to +aperture.
+    for (int64_t i = -static_cast<int64_t>(aperture); i <= aperture; i++)
+    {
+        std::string otp = generateTOTP(base32Secret, static_cast<int>(i), interval, digits);
         if (tokenInput == otp)
         {
             return true;

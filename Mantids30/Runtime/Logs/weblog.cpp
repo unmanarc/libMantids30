@@ -26,9 +26,15 @@
 
 using namespace Mantids30::Runtime::Logs;
 
-void WebLog::Config::setMaxFileSize(const std::string &maxFileSize)
+bool WebLog::Config::setMaxFileSize(const std::string &maxFileSize)
 {
-    m_maxFileSize = Mantids30::Core::Helpers::StringConversions::getSizeFromString(maxFileSize);
+    const auto parsed = Mantids30::Core::Helpers::StringConversions::getSizeFromString(maxFileSize);
+    if (!parsed)
+    {
+        return false;
+    }
+    m_maxFileSize = *parsed;
+    return true;
 }
 
 size_t WebLog::Config::getMaxFileSize() const

@@ -141,7 +141,8 @@ public:
      */
     bool readFull(void *data, const size_t &expectedDataBytesCount, size_t *receivedDataBytesCount = nullptr) override;
 
-    void deriveConnectionName();
+    /** @brief Assign a connection name, returning false on RNG failure without changing it. */
+    bool deriveConnectionName();
 
     // Configurable chunk size for writeFull/readFull operations
     void setChunkSize(size_t chunkSize);

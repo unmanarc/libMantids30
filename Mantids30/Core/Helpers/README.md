@@ -111,3 +111,19 @@ remain unchanged. Reads never modify the source tree.
 Callers must read expressions, regex patterns and other syntax containing literal
 percent sequences directly from the tree without substitution. REST proxy
 `MatchExpression` follows this rule, including string literals inside expressions.
+
+## Optional conversion and random-string results
+
+`StringConversions::getSizeFromString` returns `std::optional<size_t>`:
+malformed or out-of-range sizes produce `std::nullopt`, while `"0"` and
+fractions that truncate to zero produce an engaged optional containing zero.
+
+`Random::createRandomString` and `Random::createRandomHexString` return
+`std::optional<std::string>`. Unsupported lengths and RNG failures produce
+`std::nullopt`. A zero length succeeds with an empty string. Check the optional
+before dereferencing it; an empty string is a valid result.
+
+Internal consumers propagate failures through their existing error results.
+`WebLog::Config::setMaxFileSize`, `Socket_Stream::deriveConnectionName` and
+`HTTP::Content::setContainerType` now return `bool`; failure preserves the
+previous value or container.

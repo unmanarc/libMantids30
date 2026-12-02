@@ -1,5 +1,6 @@
 #include "random.h"
 
+#include <climits>
 #include <cstdio>
 #include <cstring>
 #include <openssl/rand.h>
@@ -10,8 +11,17 @@
 using namespace std;
 using namespace Mantids30::Core::Helpers;
 
-std::string Random::createRandomString(size_t length)
+std::optional<std::string> Random::createRandomString(size_t length)
 {
+    // RAND_bytes takes an int count; validate before allocating or narrowing it.
+    if (length > static_cast<size_t>(INT_MAX))
+    {
+        return std::nullopt;
+    }
+    if (length == 0)
+    {
+        return std::string();
+    }
     // Define the character set containing all possible characters for the random string.
     const char charset[] = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
 
@@ -25,7 +35,7 @@ std::string Random::createRandomString(size_t length)
     std::vector<unsigned char> buffer(length);
 
     // Generate random bytes and store them in the buffer.
-    if (RAND_bytes(buffer.data(), length))
+    if (RAND_bytes(buffer.data(), static_cast<int>(length)) == 1)
     {
         // Convert each byte in the buffer to a character from the charset.
         for (size_t i = 0; i < length; ++i)
@@ -36,19 +46,28 @@ std::string Random::createRandomString(size_t length)
     }
     else
     {
-        // Throw an exception if RAND_bytes fails to generate random bytes.
-        throw std::runtime_error("RAND_bytes failed.");
+        // Report RNG failure without producing a partial result.
+        return std::nullopt;
     }
 
     // Return the generated random string.
     return randomString;
 }
 
-std::string Random::createRandomHexString(size_t length)
+std::optional<std::string> Random::createRandomHexString(size_t length)
 {
+    // Reject counts that would wrap the doubled output size or exceed RAND_bytes.
+    if (length > static_cast<size_t>(INT_MAX) || length > std::string().max_size() / 2)
+    {
+        return std::nullopt;
+    }
     // Each byte will be represented by 2 hexadecimal characters, so we double the length.
     length = length * 2;
 
+    if (length == 0)
+    {
+        return std::string();
+    }
     // Define the character set for hexadecimal digits.
     const char charset[] = "ABCDEF0123456789";
 
@@ -62,7 +81,7 @@ std::string Random::createRandomHexString(size_t length)
     std::vector<unsigned char> buffer(length / 2);
 
     // Generate random bytes and store them in the buffer.
-    if (RAND_bytes(buffer.data(), buffer.size()))
+    if (RAND_bytes(buffer.data(), static_cast<int>(buffer.size())) == 1)
     {
         // Convert each byte in the buffer to two hexadecimal characters.
         for (size_t i = 0; i < buffer.size(); ++i)
@@ -78,8 +97,8 @@ std::string Random::createRandomHexString(size_t length)
     }
     else
     {
-        // Throw an exception if RAND_bytes fails to generate random bytes.
-        throw std::runtime_error("RAND_bytes failed.");
+        // Report RNG failure without producing a partial result.
+        return std::nullopt;
     }
 
     // Return the generated random hexadecimal string.
@@ -88,7 +107,7 @@ std::string Random::createRandomHexString(size_t length)
 
 void Random::createRandomSalt32(unsigned char *salt)
 {
-    if (!RAND_bytes(salt, sizeof(uint32_t)))
+    if (RAND_bytes(salt, sizeof(uint32_t)) != 1)
     {
         throw std::runtime_error("RAND_bytes failed.");
     }
@@ -96,7 +115,7 @@ void Random::createRandomSalt32(unsigned char *salt)
 
 void Random::createRandomSalt128(unsigned char *salt)
 {
-    if (!RAND_bytes(salt, 16))
+    if (RAND_bytes(salt, 16) != 1)
     {
         throw std::runtime_error("RAND_bytes failed.");
     }
@@ -107,7 +126,7 @@ std::string Random::createUUIDv4()
     // Generate 16 random bytes using OpenSSL's cryptographically secure RNG.
     std::vector<unsigned char> buffer(16);
 
-    if (!RAND_bytes(buffer.data(), buffer.size()))
+    if (RAND_bytes(buffer.data(), static_cast<int>(buffer.size())) != 1)
     {
         throw std::runtime_error("RAND_bytes failed.");
     }

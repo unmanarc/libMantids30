@@ -21,7 +21,7 @@ public:
      * @param appLog Application logger.
      * @param config Web server configuration.
      * @param vars Variables substituted before converting web log values.
-     * @return Configured web log.
+     * @return Configured web log, or nullptr if the maximum file size is invalid.
      */
     static std::shared_ptr<Mantids30::Runtime::Logs::WebLog> createWebLog(const std::shared_ptr<Mantids30::Runtime::Logs::AppLog> &appLog, const boost::property_tree::ptree &config,
                                                                     const std::map<std::string, std::string> &vars = {});

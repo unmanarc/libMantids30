@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <string_view>
 
 namespace Mantids30::Core::Helpers {
 
@@ -63,7 +64,7 @@ public:
      * @param url A boolean indicating whether the input is URL-safe base64 encoded (default: false).
      *
      * @return A shared pointer to a BinaryDataContainer object containing the decoded binary data. If decoding fails,
-     *         an empty shared pointer is returned.
+     *         a container with zero length is returned.
      */
     [[nodiscard]] static std::shared_ptr<Mem::BinaryDataContainer> decodeFromBase64ToBin(std::string_view input, bool url = false);
 
@@ -258,5 +259,45 @@ private:
      */
     static const std::string m_b64Chars;
 };
+
+// Inline conversions must also be available to callers outside the library.
+inline char Encoders::toHexFrom4bitChar(char nibble, const char &position)
+{
+    // Extract the high or low nibble from the byte, depending on the position.
+    if (position == 1)
+    {
+        nibble = static_cast<unsigned char>(nibble) >> 4;
+    }
+    else if (position == 2)
+    {
+        nibble = nibble & 0xF;
+    }
+
+    // Convert the nibble to a hexadecimal character and return it.
+    if (nibble >= 0x0 && nibble <= 0x9)
+    {
+        return '0' + nibble;
+    }
+    else if (nibble >= 0xA && nibble <= 0xF)
+    {
+        return 'A' + nibble - 0xA;
+    }
+    else
+    {
+        return '0';
+    }
+}
+
+constexpr char Encoders::hexToValue(char v) noexcept
+{
+    if (v >= '0' && v <= '9')
+    {
+        return v - '0';
+    }
+
+    v |= 0x20; // Convert uppercase ASCII letters to lowercase
+
+    return (v >= 'a' && v <= 'f') ? v - 'a' + 10 : 0;
+}
 
 } // namespace Mantids30::Core::Helpers

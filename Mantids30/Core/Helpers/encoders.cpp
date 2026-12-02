@@ -4,6 +4,7 @@
 #include <boost/algorithm/string/replace.hpp>
 #include <cinttypes>
 #include <cstring>
+#include <locale>
 #include <openssl/bio.h>
 #include <openssl/buffer.h>
 #include <openssl/evp.h>
@@ -20,10 +21,9 @@ string Encoders::decodeFromBase64Obf(std::string_view sB64Buf, const uint64_t &s
     std::string decodedString;
     std::mt19937_64 gen(seed);
     std::uniform_int_distribution<char> dis;
-    size_t count = sB64Buf.size(), x = 0, y = 0;
-    int bufPos = 0;
+    size_t count = sB64Buf.size(), x = 0, y = 0, bufPos = 0;
 
-    while (count-- && (sB64Buf[bufPos] != '=') && (isalnum(sB64Buf[bufPos]) || (sB64Buf[bufPos] == '/') || (sB64Buf[bufPos] == '+')))
+    while (count-- && (sB64Buf[bufPos] != '=') && (m_b64Chars.find(sB64Buf[bufPos]) != std::string::npos))
     {
         cont4[x++] = sB64Buf[bufPos];
         bufPos++;
@@ -99,9 +99,17 @@ string Encoders::encodeToBase64Obf(std::string_view buf, const uint64_t &seed)
 
 std::shared_ptr<Mem::BinaryDataContainer> Encoders::decodeFromBase64ToBin(string_view input, bool url)
 {
+    // Reject sizes that cannot be passed to OpenSSL, including URL padding.
+    if (input.length() > static_cast<size_t>(INT_MAX) - 2)
+    {
+        return std::make_shared<Mem::BinaryDataContainer>(0);
+    }
+
     // Allocate a BinaryDataContainer object to store the decoded data
     std::shared_ptr<Mem::BinaryDataContainer> r = std::make_shared<Mem::BinaryDataContainer>(input.length() + 2);
-    if (!r->data)
+    // Capacity is not decoded output: failed and empty inputs contain no bytes.
+    r->length = 0;
+    if (!r->data || input.empty())
     {
         // Error handling: memory allocation failed
         return r;
@@ -271,7 +279,7 @@ string Encoders::decodeFromBase32(std::string_view base32Value)
             break;
         }
 
-        int val = chars.find(c);
+        const size_t val = chars.find(c);
         if (val == std::string::npos)
         {
             // Invalid character in base32 input
@@ -295,11 +303,7 @@ string Encoders::decodeFromBase32(std::string_view base32Value)
         }
     }
 
-    if (bitsRemaining != 8 && bitsRemaining < 5)
-    {
-        currentByte = currentByte << (bitsRemaining + 3);
-        binarySecret.push_back(currentByte);
-    }
+    // Incomplete trailing bits are Base32 padding, not another output byte.
 
     return binarySecret;
 }
@@ -400,7 +404,7 @@ string Encoders::fromURL(std::string_view urlEncodedStr)
 
     for (size_t i = 0; i < urlEncodedStr.size(); i++)
     {
-        if (urlEncodedStr[i] == '%' && i + 3 <= urlEncodedStr.size() && isxdigit(urlEncodedStr[i + 1]) && isxdigit(urlEncodedStr[i + 2]))
+        if (urlEncodedStr[i] == '%' && i + 3 <= urlEncodedStr.size() && std::isxdigit(urlEncodedStr[i + 1], std::locale::classic()) && std::isxdigit(urlEncodedStr[i + 2], std::locale::classic()))
         {
             char v = hexToValue(urlEncodedStr[i + 1]) * 0x10 + hexToValue(urlEncodedStr[i + 2]);
             r += v;
@@ -446,7 +450,7 @@ void Encoders::replaceHexCodes(std::string &content)
     while ((pos = content.find("\\0x", pos)) != std::string::npos)
     {
         // Verify that there are two hexadecimal characters following "\\0x"
-        if (pos + 4 < content.size() && std::isxdigit(content[pos + 3]) && std::isxdigit(content[pos + 4]))
+        if (pos + 4 < content.size() && std::isxdigit(content[pos + 3], std::locale::classic()) && std::isxdigit(content[pos + 4], std::locale::classic()))
         {
             // Extract the two hexadecimal characters
             char hexcodes[3] = {content[pos + 3], content[pos + 4], 0};
@@ -477,49 +481,10 @@ void Encoders::fromHex(std::string_view hexValue, unsigned char *data, size_t ma
     }
 }
 
-char Encoders::toHexFrom4bitChar(char nibble, const char &position)
-{
-    // Extract the high or low nibble from the byte, depending on the position.
-    if (position == 1)
-    {
-        nibble = nibble / 0x10;
-    }
-    else if (position == 2)
-    {
-        nibble = nibble & 0xF;
-    }
-
-    // Convert the nibble to a hexadecimal character and return it.
-    if (nibble >= 0x0 && nibble <= 0x9)
-    {
-        return '0' + nibble;
-    }
-    else if (nibble >= 0xA && nibble <= 0xF)
-    {
-        return 'A' + nibble - 0xA;
-    }
-    else
-    {
-        return '0';
-    }
-}
-
-constexpr char Encoders::hexToValue(char v) noexcept
-{
-    if (v >= '0' && v <= '9')
-    {
-        return v - '0';
-    }
-
-    v |= 0x20; // Convert uppercase ASCII letters to lowercase
-
-    return (v >= 'a' && v <= 'f') ? v - 'a' + 10 : 0;
-}
-
 unsigned char Encoders::hexPairToByte(const char *bytes)
 {
     // Invalid HEX Code:
-    if (!isxdigit(bytes[0]) || !isxdigit(bytes[1]))
+    if (!std::isxdigit(bytes[0], std::locale::classic()) || !std::isxdigit(bytes[1], std::locale::classic()))
     {
         return 0;
     }
@@ -546,7 +511,7 @@ bool Encoders::getIfMustBeURLEncoded(char c, const Type &urlEncodingType)
     else
     {
         // be strict: Only very safe chars...
-        if (isalnum(c))
+        if (std::isalnum(c, std::locale::classic()))
         {
             return false;
         }

@@ -13,7 +13,13 @@ CryptoChallenge::CryptoChallenge(const std::shared_ptr<Mantids30::Network::Socke
 std::pair<bool, bool> CryptoChallenge::mutualChallengeResponseSHA256Auth(const std::string &sharedKey, bool server)
 {
     bool readOK;
-    std::string sLocalRandomValue = Mantids30::Core::Helpers::Random::createRandomString(64), sRemoteRandomValue;
+    const auto random = Mantids30::Core::Helpers::Random::createRandomString(64);
+    if (!random)
+    {
+        return std::make_pair(false, false);
+    }
+    const std::string &sLocalRandomValue = *random;
+    std::string sRemoteRandomValue;
 
     // RND strings filled up.
     if (!m_socket->writeStringEx<uint8_t>(sLocalRandomValue))

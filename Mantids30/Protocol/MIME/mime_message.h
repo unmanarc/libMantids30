@@ -16,6 +16,7 @@ namespace Mantids30::Protocol::MIME {
 class MIME_Message : public Mantids30::Core::Memory::Abstract::Vars, public Mantids30::Core::Memory::Streams::Parser
 {
 public:
+    /** @brief Create a multipart message, or return nullptr if boundary generation fails. */
     static std::shared_ptr<MIME_Message> create(const std::shared_ptr<StreamableObject> &value = nullptr);
     ~MIME_Message() override = default;
 

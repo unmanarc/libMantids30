@@ -37,7 +37,11 @@ public:
 
         RotateSchedule rotationSchedule;
 
-        void setMaxFileSize(const std::string &maxFileSize);
+        /**
+         * @brief Set the maximum log size after parsing a byte count with binary units.
+         * @return False for invalid or out-of-range input, preserving the previous size.
+         */
+        bool setMaxFileSize(const std::string &maxFileSize);
         [[nodiscard]] size_t getMaxFileSize() const;
 
         void setLogFormat(const std::string &logFormat);

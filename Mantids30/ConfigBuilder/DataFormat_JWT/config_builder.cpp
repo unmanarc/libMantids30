@@ -225,8 +225,8 @@ bool Mantids30::ConfigBuilder::DataFormat_JWT::Builder::createHMACSecret(Mantids
         FILE *pkeyFile = fdopen(fd, "w");
         if (pkeyFile)
         {
-            std::string rndstr = Mantids30::Core::Helpers::Random::createRandomString(32);
-            r = fwrite(rndstr.c_str(), 32, 1, pkeyFile) == 1;
+            const auto rndstr = Mantids30::Core::Helpers::Random::createRandomString(32);
+            r = rndstr && fwrite(rndstr->data(), rndstr->size(), 1, pkeyFile) == 1;
 
             if (r)
             {

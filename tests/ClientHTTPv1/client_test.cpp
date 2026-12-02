@@ -1,5 +1,8 @@
 #include <Mantids30/Client/HTTPv1/client.h>
 #include <Mantids30/Core/Memory/b_chunks.h>
+#include <Mantids30/Network/Sockets/streams_cryptochallenge.h>
+#include <Mantids30/Protocol/MIME/mime_message.h>
+#include <openssl/rand.h>
 #include <Mantids30/Core/Memory/streamable_null.h>
 #include <boost/algorithm/string.hpp>
 #include <iostream>
@@ -457,6 +460,49 @@ void runTests()
     }
 }
 
+/** @brief Propagate missing random data through MIME and socket consumers without exceptions. */
+static void runRandomFailureTests()
+{
+#ifndef OPENSSL_NO_DEPRECATED_3_0
+    struct RestoreRandomMethod
+    {
+        const RAND_METHOD *previous = RAND_get_rand_method();
+        /** @brief Restore the RNG after exercising failure propagation. */
+        ~RestoreRandomMethod()
+        {
+            RAND_set_rand_method(previous);
+        }
+    } restore;
+    require(restore.previous != nullptr, "Missing process RNG method");
+    RAND_METHOD failed = *restore.previous;
+    failed.bytes = [](unsigned char *, int) { return 0; };
+    require(RAND_set_rand_method(&failed) == 1, "Cannot install failing RNG fixture");
+
+    Content content;
+    const auto original = content.getStreamableObject();
+    require(!content.setContainerType(Content::ContainerType::MIME), "MIME content creation must report RNG failure");
+    require(content.getStreamableObject() == original && content.getContainerType() == Content::ContainerType::BIN, "Failed MIME creation replaced the original container");
+    require(!Protocol::MIME::MIME_Message::create(), "MIME factory must report RNG failure");
+    Protocol::MIME::MIME_Sub_Header header;
+    require(!header.add("Content-Type", "text/plain") && header.getOptionsSize() == 0, "Header parsing must report RNG failure");
+
+    const auto socket = std::make_shared<Socket_TCP>();
+    socket->setConnectionName("original");
+    require(!socket->deriveConnectionName() && socket->getConnectionName() == "original", "Connection naming must preserve its previous value on RNG failure");
+    bool server = false;
+    Socket_TLS::TLSKeyParameters keys(&server);
+    require(!keys.loadCAFromPEMMemory("unused"), "Temporary CA naming must report RNG failure");
+    NetStreams::CryptoChallenge challenge(socket);
+    require(challenge.mutualChallengeResponseSHA256Auth("key", false) == std::make_pair(false, false), "Challenge must stop before I/O on RNG failure");
+
+    auto external = std::make_shared<Core::Memory::Containers::B_Chunks>();
+    content.setStreamableObject(external);
+    require(content.setContainerType(Content::ContainerType::MIME), "Externally supplied content must not generate a boundary");
+    content.setStreamableObject(nullptr);
+    require(content.getStreamableObject() == external && !external->writeStatus.succeed, "Failed stream reset must preserve the stream and report failure");
+#endif
+}
+
 } // namespace ClientHTTPv1Tests
 
 using namespace ClientHTTPv1Tests;
@@ -465,6 +511,11 @@ int main(int argc, char **argv)
 {
     try
     {
+        if (argc == 2 && std::string(argv[1]) == "--rng-errors")
+        {
+            runRandomFailureTests();
+            return 0;
+        }
         if (argc == 2 && std::string(argv[1]) == "--trailers")
         {
             runTrailerTests();

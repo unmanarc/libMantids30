@@ -1,11 +1,13 @@
 #include "strconv.h"
 
-#include "safeint.h"
+#include <cmath>
+#include <cstdlib>
+#include <limits>
 #include <boost/algorithm/string/case_conv.hpp>
 #include <boost/algorithm/string/trim.hpp>
 using namespace Mantids30;
 
-size_t Mantids30::Core::Helpers::StringConversions::getSizeFromString(const std::string &szString)
+std::optional<size_t> Mantids30::Core::Helpers::StringConversions::getSizeFromString(const std::string &szString)
 {
     // Convert to lowercase for case-insensitive comparison
     std::string sizeStr = boost::to_lower_copy(szString);
@@ -15,13 +17,12 @@ size_t Mantids30::Core::Helpers::StringConversions::getSizeFromString(const std:
 
     if (sizeStr.empty())
     {
-        throw std::invalid_argument("Invalid object size: empty string");
-        return 0;
+        return std::nullopt;
     }
 
     // Extract the numeric part
     size_t pos = 0;
-    while (pos < sizeStr.length() && (isdigit(sizeStr[pos]) || sizeStr[pos] == '.'))
+    while (pos < sizeStr.length() && (std::isdigit(static_cast<unsigned char>(sizeStr[pos])) || sizeStr[pos] == '.'))
     {
         pos++;
     }
@@ -36,10 +37,9 @@ size_t Mantids30::Core::Helpers::StringConversions::getSizeFromString(const std:
     char *endPtr;
     long double fileSize = strtold(numberPart.c_str(), &endPtr);
 
-    if (*endPtr != '\0')
+    if (endPtr == numberPart.c_str() || endPtr != numberPart.c_str() + numberPart.size())
     {
-        throw std::invalid_argument("Invalid object size: malformed number");
-        return 0;
+        return std::nullopt;
     }
 
     // Apply unit multiplier
@@ -66,25 +66,21 @@ size_t Mantids30::Core::Helpers::StringConversions::getSizeFromString(const std:
     }
     else
     {
-        throw std::invalid_argument("Invalid object size: unknown unit");
-        return 0;
+        return std::nullopt;
     }
 
     // Check for negative number
     if (fileSize < 0)
     {
-        throw std::invalid_argument("Invalid object size: negative value");
-        return 0;
+        return std::nullopt;
     }
 
-    // Check for overflow using safe_mul
-    try
+    // Preserve fractional units until conversion, using an exclusive size_t bound.
+    // Unlike a rounded size_t maximum, this power of two is exact on all targets.
+    const long double bytes = fileSize * multiplier;
+    if (!std::isfinite(bytes) || bytes >= std::ldexp(1.0L, std::numeric_limits<size_t>::digits))
     {
-        return safe_mul<long double>(static_cast<uint64_t>(fileSize), multiplier);
+        return std::nullopt;
     }
-    catch (const std::overflow_error &e)
-    {
-        throw std::overflow_error("Object size too large");
-        return 0;
-    }
+    return static_cast<size_t>(bytes);
 }
