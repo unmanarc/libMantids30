@@ -2,9 +2,9 @@
 
 #include <boost/date_time/posix_time/posix_time.hpp>
 #include <cstring>
-#ifdef _WIN32
+#include <iomanip>
+#include <locale>
 #include <sstream>
-#endif
 using namespace Mantids30::Protocol;
 
 using namespace Mantids30;
@@ -32,65 +32,37 @@ void Mantids30::Protocol::HTTP::Date::setUnixTime(const time_t &value)
 
 std::string Mantids30::Protocol::HTTP::Date::toString() const
 {
-    char buffer[128];
     struct tm timeinfo;
 
     // Win32/Linux Compatible (not using localtime_r):
     ptime t = from_time_t(m_unixTime);
     timeinfo = to_tm(t);
 
-#ifndef _WIN32
-    //    if (timeinfo.tm_zone)
-    //        timeinfo.tm_hour+=timeinfo.tm_zone; // TODO: check when tm_zone is not zero
-    strftime(buffer, sizeof(buffer), "%a, %d %b %Y %T GMT", &timeinfo);
-#else
-    strftime(buffer, sizeof(buffer), "%a, %d %b %Y %H:%M:%S GMT", &timeinfo);
-#endif
-
-    return buffer;
+    // HTTP weekday and month names are English regardless of the process locale.
+    std::ostringstream output;
+    output.imbue(std::locale::classic());
+    output << std::put_time(&timeinfo, "%a, %d %b %Y %H:%M:%S GMT");
+    return output.str();
 }
 
 bool Mantids30::Protocol::HTTP::Date::fromString(const std::string &fTime)
 {
-    // Reset the current object to a clean state
-    // This ensures that if parsing fails, the object doesn't hold stale data.
-    *this = Date();
-
-#ifndef _WIN32
-    struct tm timeinfo;
-    memset(&timeinfo, 0, sizeof(tm));
-    if (strptime(fTime.c_str(), "%a, %d %b %Y %H:%M:%S %Z", &timeinfo) != nullptr)
-    {
-        std::time_t tt = std::mktime(&timeinfo);
-        m_unixTime = tt;
-        return true;
-    }
-    else
-    {
-        m_unixTime = 0;
-        return false;
-    }
-#else
-    // win32 compatible version... (from c++11..)
+    m_unixTime = 0;
     std::tm t = {};
-    // C++11 Win32/Linux Compatible
     std::istringstream ss(fTime);
-    //ss.imbue(std::locale("he_IL.utf8"));
-    ss >> std::get_time(&t, "%a, %d %b %Y %T %Z");
+    ss.imbue(std::locale::classic());
+    ss >> std::get_time(&t, "%a, %d %b %Y %H:%M:%S GMT");
     if (ss.fail())
     {
-        m_unixTime = time(nullptr);
         return false;
     }
-    else
-    {
-        m_unixTime = mktime(&t);
-        return true;
-    }
+    // Convert as UTC; mktime would apply the machine's local timezone.
+#ifdef _WIN32
+    m_unixTime = _mkgmtime(&t);
+#else
+    m_unixTime = timegm(&t);
 #endif
-
-    // TODO: check this function (specially with different locales).
-    // TODO: check hour zones changes.
+    return true;
 }
 
 void Mantids30::Protocol::HTTP::Date::setCurrentTime()

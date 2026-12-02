@@ -37,12 +37,7 @@ std::string HSTS::toString() const
 {
     if (isActivated)
     {
-        string r;
-
-        if (m_maxAge)
-        {
-            r += "; max-age=" + std::to_string(m_maxAge);
-        }
+        string r = "; max-age=" + std::to_string(m_maxAge);
         if (isSubdomainIncluded)
         {
             r += "; includeSubDomains";
@@ -88,7 +83,7 @@ bool HSTS::fromString(std::string_view sValue)
             }
             else if (istarts_with(part, "max-age="))
             {
-                m_maxAge = strtoul(part.substr(0).c_str(), nullptr, 10);
+                m_maxAge = strtoul(part.substr(8).c_str(), nullptr, 10);
             }
         }
     }

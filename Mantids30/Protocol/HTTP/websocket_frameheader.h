@@ -43,7 +43,7 @@ public:
     FrameHeader();
     ~FrameHeader() override;
 
-    // Reset the header for parsing a new frame
+    /** @brief Reset the header fields and buffered input for a new frame. */
     void reset();
 
     // Getters for frame properties
@@ -84,9 +84,13 @@ protected:
     ParseResult parse() override;
 
 private:
+    /** @brief Decode and validate frame flags and opcode. */
     bool parseFirstByte(uint8_t byte);
+    /** @brief Decode masking and validate short payload lengths. */
     bool parseSecondByte(uint8_t byte);
+    /** @brief Decode a canonical 16-bit or 63-bit network-order payload length. */
     bool parseExtendedLength();
+    /** @brief Read the four-byte masking key after any extended length. */
     bool parseMaskingKey();
 
     // Header fields

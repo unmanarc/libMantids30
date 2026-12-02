@@ -60,7 +60,10 @@ bool Mantids30::Protocol::HTTP::HTTPv1_Server::sendFullHTTPResponse()
     }
 
     // Stream content:
-    bool streamedOK = serverResponse.content.streamToUpstream();
+    const auto status = static_cast<unsigned>(serverResponse.status.getCode());
+    const bool bodyAllowed = clientRequest.requestLine.getHTTPMethod() != "HEAD"
+        && status >= 200 && status != 204 && status != 304;
+    bool streamedOK = !bodyAllowed || serverResponse.content.streamToUpstream();
 
     // Destroy the binary content container here:
     serverResponse.content.setStreamableObject(nullptr);
@@ -95,24 +98,29 @@ bool Mantids30::Protocol::HTTP::HTTPv1_Server::sendHTTPHeadersResponse()
 
     // TODO: connection keep alive.
     // Size not specified...
-    if ( (strsize = serverResponse.content.getStreamSize()) == std::numeric_limits<size_t>::max() )
+    const auto status = static_cast<unsigned>(serverResponse.status.getCode());
+    if (status < 200 || status == 204)
     {
         serverResponse.headers.remove("Content-Length");
-        /////////////////////
-        if (serverResponse.content.getTransmissionMode() == Mantids30::Protocol::HTTP::Content::TransmissionMode::CHUNKS)
-        {
-            // It's chunked...
-            serverResponse.headers.replace("Transfer-Encoding", "Chunked");
-        }
-        else
-        {
-            // Not specified and not chunked? (close)
-            connectionContinue = false;
-            serverResponse.headers.replace("Connection", "close");
-        }
+        serverResponse.headers.remove("Transfer-Encoding");
+    }
+    else if (serverResponse.content.getTransmissionMode() == Content::TransmissionMode::CHUNKS)
+    {
+        // Chunk framing applies even when the underlying container has a known size.
+        serverResponse.headers.remove("Content-Length");
+        serverResponse.headers.replace("Transfer-Encoding", "Chunked");
+    }
+    else if ((strsize = serverResponse.content.getStreamSize()) == std::numeric_limits<size_t>::max())
+    {
+        serverResponse.headers.remove("Content-Length");
+        serverResponse.headers.remove("Transfer-Encoding");
+        // An unknown length without chunk framing ends when the connection closes.
+        connectionContinue = false;
+        serverResponse.headers.replace("Connection", "close");
     }
     else
     {
+        serverResponse.headers.remove("Transfer-Encoding");
         serverResponse.headers.replace("Content-Length", std::to_string(strsize));
     }
 
@@ -192,13 +200,12 @@ bool Mantids30::Protocol::HTTP::HTTPv1_Server::sendHTTPHeadersResponse()
 
 bool Mantids30::Protocol::HTTP::HTTPv1_Server::copyStreamToInternalResponseContent(const std::shared_ptr<Mantids30::Core::Memory::Streams::StreamableObject> &source)
 {
-    if (!serverResponse.content.getStreamableObject())
+    if (!source || !serverResponse.content.getStreamableObject())
     {
         return false;
     }
     // Stream in place:
-    source->streamTo(serverResponse.content.getStreamableObject().get());
-    return true;
+    return source->streamTo(serverResponse.content.getStreamableObject().get());
 }
 
 std::shared_ptr<Mantids30::Core::Memory::Streams::StreamableObject> Mantids30::Protocol::HTTP::HTTPv1_Server::getResponseContentStreamableObject()

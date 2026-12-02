@@ -44,6 +44,8 @@ bool MIME_Sub_Header::streamToUpstream()
 void MIME_Sub_Header::clear()
 {
     m_headers.clear();
+    m_lastOpt.reset();
+    Mantids30::Core::Memory::Streams::SubParser::clear();
 }
 
 bool MIME_Sub_Header::exist(std::string_view optionName) const
@@ -76,7 +78,9 @@ bool MIME_Sub_Header::add(const std::string &optionName, const std::string &opti
     if (state == 0)
     {
         optP = std::make_shared<MIME_HeaderOption>();
-        if (m_headers.size() == m_maxOptions)
+        optP->setMaxSubOptions(m_maxSubOptionCount);
+        optP->m_maxHeaderOptSize = m_maxSubOptionSize;
+        if (m_headers.size() >= m_maxOptions)
         {
             return false; // Can't exceed.
         }
@@ -111,7 +115,7 @@ size_t MIME_Sub_Header::getOptionsSize()
 
 bool MIME_Sub_Header::addHeaderOption(const std::shared_ptr<MIME_HeaderOption> &opt)
 {
-    if (m_headers.size() == m_maxOptions)
+    if (!opt || m_headers.size() >= m_maxOptions)
     {
         return false; // Can't exceed.
     }

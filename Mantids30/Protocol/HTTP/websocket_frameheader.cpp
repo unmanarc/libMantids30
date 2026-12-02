@@ -16,6 +16,7 @@ FrameHeader::~FrameHeader() = default;
 
 void FrameHeader::reset()
 {
+    clear();
     m_fin = false;
     m_rsv1 = false;
     m_rsv2 = false;
@@ -176,6 +177,7 @@ void FrameHeader::preparePingFrame(uint64_t payloadLength)
 
 void FrameHeader::prepareHeader(bool fin, OpCode opcode, uint64_t payloadLength, bool masked, const std::array<uint8_t, 4> &maskingKey)
 {
+    reset();
     m_fin = fin;
     m_opcode = opcode;
     m_payloadLength = payloadLength;
@@ -252,6 +254,7 @@ Mantids30::Core::Memory::Streams::SubParser::ParseResult FrameHeader::parse()
         if (m_masked)
         {
             m_parseState = ParseState::MASKING_KEY;
+            setParseDataTargetSize(4);
             return ParseResult::GET_MORE_DATA;
         }
         else
@@ -327,6 +330,12 @@ bool FrameHeader::parseSecondByte(uint8_t byte)
         return false;
     }
 
+    if (m_payloadLength <= 125 && m_payloadLength > m_maxPayloadSize)
+    {
+        m_lastError = LastError::PAYLOAD_TOO_LARGE;
+        return false;
+    }
+
     return true;
 }
 
@@ -341,7 +350,11 @@ bool FrameHeader::parseExtendedLength()
             return false;
         }
         // 16-bit extended length
-        m_payloadLength = (static_cast<uint64_t>(data[2]) << 8) | static_cast<uint64_t>(data[3]);
+        m_payloadLength = (static_cast<uint64_t>(data[0]) << 8) | static_cast<uint64_t>(data[1]);
+        if (m_payloadLength < 126)
+        {
+            return false;
+        }
     }
     else if (m_extendedLengthBytes == 8)
     {
@@ -354,9 +367,13 @@ bool FrameHeader::parseExtendedLength()
 
         // 64-bit extended length
         m_payloadLength = 0;
-        for (int i = 0; i < 8; ++i)
+        for (const uint8_t byte : data)
         {
-            m_payloadLength = (m_payloadLength << 8) | data[2 + i];
+            m_payloadLength = (m_payloadLength << 8) | byte;
+        }
+        if ((data[0] & 0x80) != 0 || m_payloadLength <= 65535)
+        {
+            return false;
         }
     }
     else

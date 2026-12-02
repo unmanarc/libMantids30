@@ -27,6 +27,9 @@ using namespace Mantids30;
 Mantids30::Protocol::HTTP::HTTPv1_Server::HTTPv1_Server(const std::shared_ptr<StreamableObject> &connectionStream)
     : HTTPv1_Base(false, connectionStream)
 {
+    initSubParser(&webSocketCurrentFrame.header);
+    initSubParser(&webSocketCurrentFrame.content);
+
     // Modified now (unless specified)!
     Mantids30::Protocol::HTTP::Date fileModificationDate;
     fileModificationDate.setUnixTime(time(nullptr));

@@ -328,6 +328,7 @@ bool Mantids30::Protocol::HTTP::Content::streamToUpstream()
 void Mantids30::Protocol::HTTP::Content::setTransmissionMode(const TransmissionMode &value)
 {
     m_transmitionMode = value;
+    m_currentContentLengthSize = 0;
     m_expectedContentSize.reset();
     m_contentStreamableObject->setWriteTargetSize(std::nullopt);
 

@@ -14,6 +14,34 @@ cmake --build build --target http_parser_test -j 4
 ctest --test-dir build -R '^http_parser_' --output-on-failure
 ```
 
+The `http_protocol_regression_test` target adds 22 isolated HTTP/MIME regressions.
+It covers WebSocket extended lengths, masking, UTF-8, message limits, opening
+responses, continuation frames and interleaved controls; multipart reuse, empty
+messages, truncated input, boundaries, limits and parameter names; UTC dates,
+header directives, chunk finalization, HEAD responses, response framing, copy
+failures and registered static content.
+
+Use the project build directory and C++17 configuration:
+
+```sh
+cmake -S . -B /home/user/Devel/builds/libMantids30-http-mime-review \
+  -DMANTIDS30_BUILD_TESTS=ON -DCMAKE_BUILD_TYPE=Debug \
+  -DCMAKE_PREFIX_PATH=/home/user/Devel/ROOT \
+  -DCMAKE_INSTALL_PREFIX=/home/user/Devel/ROOT
+cmake --build /home/user/Devel/builds/libMantids30-http-mime-review \
+  --target http_parser_test http_protocol_regression_test -j 4
+TZ=Asia/Jerusalem ctest --test-dir /home/user/Devel/builds/libMantids30-http-mime-review \
+  -R '^http_(parser|protocol)_' --output-on-failure
+```
+
+The date case uses a timezone other than UTC to detect accidental local-time
+conversion. The same 29 parser/regression suites also pass with
+`-fsanitize=address,undefined -fno-omit-frame-pointer` and leak detection enabled.
+The HTTP client, TLS and WebRESTFul suites bring the normal validation run to
+44 passing CTest entries. Public function signatures are unchanged; consumers
+must be rebuilt because the HTTP server and MIME content classes have additional
+internal state.
+
 Run one suite or filter by a case-name substring:
 
 ```sh

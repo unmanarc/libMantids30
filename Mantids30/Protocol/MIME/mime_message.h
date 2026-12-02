@@ -24,6 +24,7 @@ public:
 
     // virtuals:
 
+    /** @brief Remove parts and restart parsing while preserving configuration and callbacks. */
     void clear() override;
 
     ////////////////////////////////////////////////////////////////////

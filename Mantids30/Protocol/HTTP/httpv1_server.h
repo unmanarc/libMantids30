@@ -262,6 +262,10 @@ protected:
     void setConnectionContinue(bool newConnectionContinue) { connectionContinue = newConnectionContinue; }
 
 private:
+    // Control frames may arrive between fragments of a data message.
+    std::shared_ptr<Mantids30::Core::Memory::Containers::B_Chunks> m_webSocketFragmentedContent;
+    Mantids30::Protocol::HTTP::WebSocket::FrameHeader::OpCode m_webSocketFragmentedType = Mantids30::Protocol::HTTP::WebSocket::FrameHeader::OPCODE_CONTINUATION;
+
     bool changeToNextParserFromClientHeaders();
     bool changeToNextParserFromClientRequestLine();
     bool changeToNextParserFromClientContentData();

@@ -8,6 +8,8 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <algorithm>
+#include <boost/algorithm/string/predicate.hpp>
 
 /*
  * TODO: Security: check if other servers can handle the MIME properly...
@@ -28,24 +30,28 @@ public:
         m_maxSubOptionsCount = 16;
     }
 
+    /** @brief Return the first parameter matching a case-insensitive MIME name. */
     std::string getSubVar(std::string_view subVarName)
     {
-        const std::string name{subVarName};
-        if (m_subVar.find(name) == m_subVar.end())
+        const auto parameter = std::find_if(m_subVar.begin(), m_subVar.end(), [&](const auto &entry)
+                                            { return boost::iequals(entry.first, subVarName); });
+        if (parameter == m_subVar.end())
         {
             return "";
         }
-        return m_subVar.find(name)->second;
+        return parameter->second;
     }
 
+    /** @brief Return all parameters matching a case-insensitive MIME name. */
     std::list<std::string> getSubVars(std::string_view subVarName)
     {
         std::list<std::string> r;
-        const std::string name{subVarName};
-        auto ret = m_subVar.equal_range(name);
-        for (std::multimap<std::string, std::string>::iterator it = ret.first; it != ret.second; ++it)
+        for (const auto &parameter : m_subVar)
         {
-            r.push_back(it->second);
+            if (boost::iequals(parameter.first, subVarName))
+            {
+                r.push_back(parameter.second);
+            }
         }
         return r;
     }
@@ -71,6 +77,7 @@ public:
     void setMaxSubOptions(const uint64_t &value);
 
 private:
+    friend class MIME_Sub_Header;
     bool isPermited7bitCharset(const std::string &varX);
 
     uint64_t m_maxSubOptionsCount;
@@ -90,6 +97,7 @@ public:
 
     bool streamToUpstream() override;
 
+    /** @brief Remove headers and reset pending parse state for reuse. */
     void clear();
 
     /**

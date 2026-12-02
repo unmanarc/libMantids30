@@ -20,6 +20,12 @@ void MIME_Sub_EndPBoundary::reset()
 
 Mantids30::Core::Memory::Streams::SubParser::ParseResult MIME_Sub_EndPBoundary::parse()
 {
+    // The boundary prefix must be followed immediately by its line ending.
+    if (isStreamEnded() || getParsedBuffer()->size() != 0)
+    {
+        m_status = ENDP_STAT_ERROR;
+        return ParseResult::PARSE_ERROR;
+    }
 #ifdef DEBUG
     printf("Parsed 2 bytes on MIME EndPBoundary, %lu\n", getParsedBuffer()->size());
     fflush(stdout);

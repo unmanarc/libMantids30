@@ -1,6 +1,9 @@
 #include "httpv1_server.h"
 #include "websocket_framecontent.h"
 #include <boost/algorithm/string/predicate.hpp>
+#include <boost/algorithm/string.hpp>
+#include <algorithm>
+#include <vector>
 
 #include <Mantids30/Core/Helpers/crypto.h>
 #include <Mantids30/Core/Helpers/encoders.h>
@@ -14,7 +17,11 @@ bool Mantids30::Protocol::HTTP::HTTPv1_Server::isWebSocketConnectionRequest()
     const string connectionHeader = clientRequest.headers.getOptionValueStringByName("CONNECTION");
     const string upgradeHeader = clientRequest.headers.getOptionValueStringByName("UPGRADE");
 
-    return (boost::iequals(connectionHeader, "upgrade") && boost::iequals(upgradeHeader, "websocket"));
+    std::vector<std::string> connectionTokens;
+    boost::split(connectionTokens, connectionHeader, boost::is_any_of(","));
+    return boost::iequals(upgradeHeader, "websocket")
+        && std::any_of(connectionTokens.begin(), connectionTokens.end(), [](const std::string &token)
+                       { return boost::iequals(boost::trim_copy(token), "upgrade"); });
 }
 
 bool Mantids30::Protocol::HTTP::HTTPv1_Server::setupAndSendWebSocketHeaderResponse()
@@ -49,7 +56,10 @@ bool Mantids30::Protocol::HTTP::HTTPv1_Server::setupAndSendWebSocketHeaderRespon
     // Calculate accept key: base64(sha1(key + magic))
     const string concatenated = clientKey + WEBSOCKET_MAGIC_STRING;
     const string sha1Hash = Mantids30::Core::Helpers::Crypto::calcSHA1(concatenated);
-    const string acceptKey = Mantids30::Core::Helpers::Encoders::encodeToBase64(sha1Hash, false);
+    // Crypto returns hexadecimal text; the accept key encodes the binary digest.
+    std::array<unsigned char, 20> digest{};
+    Mantids30::Core::Helpers::Encoders::fromHex(sha1Hash, digest.data(), digest.size());
+    const string acceptKey = Mantids30::Core::Helpers::Encoders::encodeToBase64(digest.data(), digest.size(), false);
 
     // Set response headers for successful WebSocket upgrade
     serverResponse.status.setCode(Mantids30::Protocol::HTTP::Status::Code::S_101_SWITCHING_PROTOCOLS);
@@ -90,7 +100,7 @@ bool Mantids30::Protocol::HTTP::HTTPv1_Server::setupAndSendWebSocketHeaderRespon
     boost::property_tree::ptree jWebLog;
     fillLogInformation(jWebLog);
     log(jWebLog);
-    return sendHTTPHeadersResponse();
+    return serverResponse.status.streamToUpstream() && sendHTTPHeadersResponse();
 }
 
 bool Mantids30::Protocol::HTTP::HTTPv1_Server::sendWebSocketData(const char *data, const size_t &len, Mantids30::Protocol::HTTP::WebSocket::FrameHeader::OpCode mode)
@@ -137,6 +147,24 @@ bool Mantids30::Protocol::HTTP::HTTPv1_Server::sendWebSocketData(const char *dat
 
 bool Mantids30::Protocol::HTTP::HTTPv1_Server::changeToNextParserFromWebSocketFrameHeader()
 {
+    if (!webSocketCurrentFrame.content.isFirstFrame())
+    {
+        if (webSocketCurrentFrame.header.isControlFrame())
+        {
+            // Keep unfinished data separate from the independent control payload.
+            m_webSocketFragmentedContent = std::make_shared<Core::Memory::Containers::B_Chunks>();
+            if (!webSocketCurrentFrame.content.getContent()->streamTo(m_webSocketFragmentedContent.get()))
+            {
+                return false;
+            }
+            m_webSocketFragmentedType = webSocketCurrentFrame.frameType;
+            webSocketCurrentFrame.content.reset();
+        }
+        else if (webSocketCurrentFrame.header.getOpCode() != WebSocket::FrameHeader::OPCODE_CONTINUATION)
+        {
+            return false;
+        }
+    }
     if (webSocketCurrentFrame.content.isFirstFrame())
     {
         webSocketCurrentFrame.frameType = webSocketCurrentFrame.header.getOpCode();
@@ -156,6 +184,7 @@ bool Mantids30::Protocol::HTTP::HTTPv1_Server::changeToNextParserFromWebSocketFr
     }
 
     uint64_t payloadLength = webSocketCurrentFrame.header.getPayloadLength();
+    webSocketCurrentFrame.content.setComplete(webSocketCurrentFrame.header.isFinalFragment());
 
     // Pass to the content.
     if (payloadLength)
@@ -175,7 +204,8 @@ bool Mantids30::Protocol::HTTP::HTTPv1_Server::changeToNextParserFromWebSocketFr
     else
     {
         // No payload, call immediatly.
-        callOnFinalFragmentReceived();
+        webSocketCurrentFrame.content.setPayloadLength(0);
+        return changeToNextParserFromWebSocketFrameContent();
     }
 
     return true;
@@ -185,6 +215,10 @@ bool Mantids30::Protocol::HTTP::HTTPv1_Server::changeToNextParserFromWebSocketFr
 {
     if (webSocketCurrentFrame.header.isFinalFragment())
     {
+        if (webSocketCurrentFrame.content.validateContent() != WebSocket::FrameContent::ValidationResult::SUCCESS)
+        {
+            return false;
+        }
         return callOnFinalFragmentReceived();
     }
     else
@@ -219,6 +253,7 @@ bool Mantids30::Protocol::HTTP::HTTPv1_Server::callOnFinalFragmentReceived()
         closeHeader.streamToUpstream();
         webSocketCurrentFrame.content.reset();
         webSocketCurrentFrame.header.reset();
+        m_webSocketFragmentedContent.reset();
         m_currentSubParser = nullptr;
         return true;
     }
@@ -227,8 +262,8 @@ bool Mantids30::Protocol::HTTP::HTTPv1_Server::callOnFinalFragmentReceived()
     {
         Mantids30::Protocol::HTTP::WebSocket::FrameHeader pongHeader;
         pongHeader.initElemParser(m_streamableObject.get(), false);
-        pongHeader.preparePongFrame(0);
-        if (!pongHeader.streamToUpstream())
+        pongHeader.preparePongFrame(webSocketCurrentFrame.content.getContent()->size());
+        if (!pongHeader.streamToUpstream() || !webSocketCurrentFrame.content.getContent()->streamTo(m_streamableObject.get()))
         {
             // Pong failed! bye and close.
             webSocketCurrentFrame.content.reset();
@@ -250,6 +285,18 @@ bool Mantids30::Protocol::HTTP::HTTPv1_Server::callOnFinalFragmentReceived()
     // Reset the content.
     webSocketCurrentFrame.content.reset();
     webSocketCurrentFrame.header.reset();
+    if (m_webSocketFragmentedContent)
+    {
+        // Resume the data message after ping/pong dispatch without validating a partial codepoint.
+        if (!m_webSocketFragmentedContent->streamTo(webSocketCurrentFrame.content.getContent().get()))
+        {
+            return false;
+        }
+        webSocketCurrentFrame.frameType = m_webSocketFragmentedType;
+        webSocketCurrentFrame.content.setPayloadLength(0);
+        webSocketCurrentFrame.content.setValidateUtf8(m_webSocketFragmentedType == WebSocket::FrameHeader::OPCODE_TEXT);
+        m_webSocketFragmentedContent.reset();
+    }
     m_currentSubParser = &webSocketCurrentFrame.header;
     return true;
 }

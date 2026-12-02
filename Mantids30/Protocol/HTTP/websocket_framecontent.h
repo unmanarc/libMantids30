@@ -34,14 +34,14 @@ public:
     // Get content as a binary container.
     std::shared_ptr<Mantids30::Core::Memory::Containers::B_Chunks> getContent() const;
 
-    // Validation
+    /** @brief Validate complete text messages and report any prior content error. */
     ValidationResult validateContent();
     bool isComplete() const { return m_isComplete; }
     void setComplete(bool complete) { m_isComplete = complete; }
     bool isFirstFrame() const { return m_isFirstFrame; }
     void setMaxContentSize(uint64_t maxSize) { m_maxContentSize = maxSize; }
 
-    // Reset for new frame
+    /** @brief Clear message bytes, parser state and validation for a new message. */
     void reset();
 
     bool streamToUpstream() override;
@@ -51,6 +51,7 @@ protected:
 
 private:
     void unmaskData(uint8_t *data, size_t length);
+    /** @brief Check complete UTF-8 scalar sequences in the accumulated message. */
     bool validateUtf8Payload();
     bool isValidUtf8Continuation(uint8_t byte);
 

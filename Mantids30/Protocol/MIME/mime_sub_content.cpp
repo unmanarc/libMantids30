@@ -1,6 +1,7 @@
 #include "mime_sub_content.h"
 #include <Mantids30/Core/Memory/subparser.h>
 #include <memory>
+#include <limits>
 
 using namespace Mantids30::Protocol::MIME;
 using namespace Mantids30;
@@ -46,7 +47,10 @@ size_t MIME_Sub_Content::getMaxContentSize() const
 void MIME_Sub_Content::setMaxContentSize(const size_t &value)
 {
     m_maxContentSize = value;
-    setParseDataTargetSize(m_maxContentSize + m_boundary.size() + 4);
+    // Saturate the framing allowance instead of overflowing an unlimited size.
+    const size_t allowance = m_boundary.size() + 4;
+    setParseDataTargetSize(m_maxContentSize > std::numeric_limits<size_t>::max() - allowance
+                              ? std::numeric_limits<size_t>::max() : m_maxContentSize + allowance);
 }
 
 size_t MIME_Sub_Content::getMaxContentSizeUntilGoingToFS() const
@@ -71,11 +75,17 @@ void MIME_Sub_Content::setFsTmpFolder(const std::string &value)
 
 Mantids30::Core::Memory::Streams::SubParser::ParseResult MIME_Sub_Content::parse()
 {
+    if (isStreamEnded() || m_parsedContentSize > m_maxContentSize
+        || getParsedBuffer()->size() > m_maxContentSize - m_parsedContentSize)
+    {
+        return ParseResult::PARSE_ERROR;
+    }
     // TODO: interpret content encoding...
     if (getParsedBuffer()->appendTo(*m_contentContainer) != getParsedBuffer()->size())
     {
         return ParseResult::ERROR_STREAM_WRITE;
     }
+    m_parsedContentSize += getParsedBuffer()->size();
     if (!getFoundDelimiter().empty())
     {
         // finished (delimiter found).
@@ -101,7 +111,7 @@ void MIME_Sub_Content::setBoundary(const std::string &value)
 {
     m_boundary = value;
     setParseDelimiter("\r\n--" + m_boundary);
-    setParseDataTargetSize(m_maxContentSize + m_boundary.size() + 4);
+    setMaxContentSize(m_maxContentSize);
 }
 
 std::shared_ptr<Mantids30::Core::Memory::Streams::StreamableObject> MIME_Sub_Content::getContentContainer() const

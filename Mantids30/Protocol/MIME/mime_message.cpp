@@ -59,9 +59,16 @@ bool MIME_Message::streamTo(Mantids30::Core::Memory::Streams::StreamableObject *
 
 void MIME_Message::clear()
 {
-    m_currentPart = nullptr;
     m_allParts.clear();
     m_partsByName.clear();
+    // Recreate the working part and restart the parser for the next message.
+    renewCurrentPart();
+    m_subFirstBoundary.setBoundary(m_multiPartBoundary);
+    m_subEndPBoundary.reset();
+    m_currentParsingStatus = MIMEParsingStatus::FIRST_BOUNDARY;
+    m_currentSubParser = &m_subFirstBoundary;
+    m_parseResult = ParseResult::SUCCEED;
+    writeStatus.reset();
 }
 
 uint32_t MIME_Message::varCount(const std::string &varName)
@@ -192,12 +199,27 @@ void MIME_Message::setMaxHeaderSubOptionsCount(const size_t &value)
     m_currentPart->getHeader()->setMaxSubOptionCount(m_maxHeaderSubOptionsCount);
 }
 
+size_t MIME_Message::getMaxParts() const
+{
+    return m_maxVarsCount;
+}
+
+void MIME_Message::setMaxParts(const size_t &value)
+{
+    m_maxVarsCount = value;
+}
+
 bool MIME_Message::changeToNextParser()
 {
     switch (m_currentParsingStatus)
     {
     case MIMEParsingStatus::FIRST_BOUNDARY:
     {
+        if (m_subFirstBoundary.getFoundDelimiter() == "--" + m_multiPartBoundary + "--\r\n")
+        {
+            m_currentSubParser = nullptr;
+            return true;
+        }
         // FIRST_BOUNDARY IS READY
         m_currentParsingStatus = MIMEParsingStatus::HEADERS;
         m_currentSubParser = m_currentPart->getHeader();

@@ -106,7 +106,8 @@ bool Mantids30::Protocol::HTTP::HTTPv1_Server::resolveLocalFilePathFromURI2(stri
     RequestedOverlapInfo selectedOverlap;
     {
         char *cFullPath = nullptr;
-        if (m_staticContentElements.find(requestURIWithDefaultFile) != m_staticContentElements.end())
+        const auto staticContent = m_staticContentElements.find(requestedURI + defaultFileToAppend);
+        if (staticContent != m_staticContentElements.end())
         {
             // STATIC CONTENT:
             serverResponse.cacheControl.optionNoCache = true;
@@ -120,12 +121,12 @@ bool Mantids30::Protocol::HTTP::HTTPv1_Server::resolveLocalFilePathFromURI2(stri
             detectContentTypeFromFilePath(outFileInfo->relativePath);
 
             outFileInfo->fullPath = "MEM:" + outFileInfo->relativePath;
+            outFileInfo->exists = true;
 
-            auto staticContentElement =m_staticContentElements[outFileInfo->relativePath];
+            auto &staticContentElement = staticContent->second;
             serverResponse.setContentDataStreamer(staticContentElement.getData());
 
             // Get ETag for in-memory static content
-            auto staticContent = m_staticContentElements[outFileInfo->relativePath];
             serverResponse.etag.setValue(staticContentElement.getETag());
             serverResponse.etag.setWeak(false);
 
