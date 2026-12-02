@@ -16,6 +16,7 @@ namespace Mantids30::DataFormat::JSON {
 
 boost::json::value parse(const char *json);
 
+/** @brief Copy string members into a map, preserving all key and value bytes. */
 std::map<std::string, std::string> toMap(const boost::json::value &jValue);
 
 /**
@@ -50,7 +51,7 @@ std::list<std::string> toStringList(const boost::json::value &value, std::string
  * @param value The JSON array to convert.
  * @param sub The name of the sub-element to extract from each array element (optional).
  *
- * @return A set of strings containing the elements of the JSON array.
+ * @return A set of strings containing the elements of the JSON array, preserving embedded NUL bytes.
  */
 std::set<std::string> toStringSet(const boost::json::value &value, std::string_view sub = "");
 
@@ -93,14 +94,14 @@ boost::json::value fromSet(const std::set<uint32_t> &t);
 boost::json::value fromSet(const std::set<std::string> &t);
 
 /**
- * Parses a JSON document into a boost::json value.
+ * Parses the first JSON value from a document, accepting trailing data.
  *
  * @param document The JSON document to parse.
  * @param root A reference to a boost::json::value that will contain the parsed JSON value.
  * @param parseErrors Optional pointer to a std::string that receives the error message
  *        when parsing fails. Kept out-of-band (thread-safe: no shared state).
  *
- * @return True if the document was parsed successfully, false otherwise.
+ * @return True if the document was parsed successfully, false otherwise; root is unchanged on failure.
  */
 bool parse(std::string_view document, boost::json::value &root, std::string *parseErrors = nullptr);
 

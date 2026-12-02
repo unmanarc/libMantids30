@@ -10,6 +10,7 @@ JWT::AlgorithmDetails::AlgorithmDetails(Algorithm algorithm)
     this->algorithm = algorithm;
     usingRSA = false;
     algorithmStr[0] = 0;
+    nid = NID_undef;
 
     switch (algorithm)
     {
@@ -48,6 +49,12 @@ JWT::AlgorithmDetails::AlgorithmDetails(Algorithm algorithm)
 
 JWT::AlgorithmDetails::AlgorithmDetails(const char *algorithm)
 {
+    // Preserve the default algorithm for unknown names, including a null name.
+    if (!algorithm)
+    {
+        *this = AlgorithmDetails(JWT::Algorithm::RS512);
+        return;
+    }
     if (!strncmp(algorithm, "HS256", 16))
     {
         *this = AlgorithmDetails(JWT::Algorithm::HS256);

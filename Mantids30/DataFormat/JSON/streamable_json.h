@@ -10,10 +10,13 @@ class StreamableJSON : public Mantids30::Core::Memory::Streams::StreamableObject
 public:
     StreamableJSON() = default;
 
+    /** @brief Serialize the current value without modifying pending input. */
     bool streamTo(Mantids30::Core::Memory::Streams::StreamableObject *out) override;
+    /** @brief Append bounded JSON input, parsing it on a zero-length EOF write. */
     std::optional<size_t> writeImpl(const void *buf, const size_t &count) override;
     size_t size() override;
 
+    /** @brief Clear the value, pending input and write state so the stream can be reused. */
     void clear();
 
     /**

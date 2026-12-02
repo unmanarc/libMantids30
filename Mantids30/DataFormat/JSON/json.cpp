@@ -81,6 +81,7 @@ bool Mantids30::DataFormat::JSON::parse(std::string_view document, boost::json::
 {
     try
     {
+        // Accept the first JSON value even when the input contains trailing data.
         boost::json::parser parser;
         parser.write_some({document.data(), document.size()});
         root = parser.release();
@@ -153,7 +154,7 @@ std::set<std::string> Mantids30::DataFormat::JSON::toStringSet(const boost::json
         {
             if (el.is_string())
             {
-                r.insert(std::string(el.as_string().c_str()));
+                r.insert(std::string(el.as_string().data(), el.as_string().size()));
             }
         }
     }
@@ -221,7 +222,7 @@ std::map<std::string, std::string> Mantids30::DataFormat::JSON::toMap(const boos
         {
             if (kv.value().is_string())
             {
-                r[std::string(kv.key().data(), kv.key().size())] = std::string(kv.value().as_string().c_str());
+                r[std::string(kv.key().data(), kv.key().size())] = std::string(kv.value().as_string().data(), kv.value().as_string().size());
             }
         }
     }

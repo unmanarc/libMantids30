@@ -5,6 +5,7 @@
 #include <openssl/pem.h>
 
 #include <memory>
+#include <limits>
 
 using namespace Mantids30::DataFormat;
 
@@ -84,6 +85,10 @@ std::shared_ptr<JWT::RAWSignature> JWT::createSignature(const std::string &data)
     {
         r = createRSASignature(algorithmDetails.nid, data);
     }
+    else
+    {
+        r = std::make_shared<JWT::RAWSignature>();
+    }
 
     return r;
 }
@@ -95,13 +100,18 @@ std::shared_ptr<JWT::RAWSignature> JWT::createHMACSignature(int hashType, const 
     r->m_digestSize = EVP_MAX_MD_SIZE + 1;
     r->m_digest = new unsigned char[r->m_digestSize];
 
-    if (!m_sharedSecret.empty() && r->m_digest)
+    if (m_sharedSecret.empty())
     {
-        HMAC(EVP_get_digestbynid(hashType), m_sharedSecret.data(), m_sharedSecret.size(), reinterpret_cast<const unsigned char *>(data.data()), data.size(), r->m_digest, &(r->m_digestSize));
-        r->m_result = RAWSignature::Result::SUCCESS;
+        r->m_result = RAWSignature::Result::EMPTY_KEY;
         return r;
     }
-    r->m_result = RAWSignature::Result::EMPTY_KEY;
+    r->m_result = RAWSignature::Result::ERROR_CREATING_SIGNATURE;
+    if (m_sharedSecret.size() <= static_cast<size_t>(std::numeric_limits<int>::max())
+        && HMAC(EVP_get_digestbynid(hashType), m_sharedSecret.data(), static_cast<int>(m_sharedSecret.size()),
+                reinterpret_cast<const unsigned char *>(data.data()), data.size(), r->m_digest, &(r->m_digestSize)))
+    {
+        r->m_result = RAWSignature::Result::SUCCESS;
+    }
     return r;
 }
 
@@ -109,13 +119,15 @@ std::shared_ptr<JWT::RAWSignature> JWT::createRSASignature(int hashType, const s
 {
     std::shared_ptr<JWT::RAWSignature> r = std::make_shared<JWT::RAWSignature>();
 
-    r->m_result = RAWSignature::Result::SUCCESS;
+    r->m_result = RAWSignature::Result::ERROR_CREATING_RSA_OBJECT;
     EVP_PKEY *pkey = nullptr;
-    RSA *rsa = nullptr;
     BIO *bio = nullptr;
-    size_t sig_len = 0;
 
     // Read the private key from a string
+    if (m_privateSecret.size() > static_cast<size_t>(std::numeric_limits<int>::max()))
+    {
+        return r;
+    }
     bio = BIO_new_mem_buf(m_privateSecret.data(), m_privateSecret.size());
     if (bio)
     {
@@ -127,20 +139,20 @@ std::shared_ptr<JWT::RAWSignature> JWT::createRSASignature(int hashType, const s
 
             if (mdctx)
             {
-                if (EVP_DigestSignInit(mdctx, nullptr, EVP_get_digestbynid(hashType), nullptr, pkey) == 1)
+                if (EVP_PKEY_base_id(pkey) == EVP_PKEY_RSA
+                    && EVP_DigestSignInit(mdctx, nullptr, EVP_get_digestbynid(hashType), nullptr, pkey) == 1
+                    && EVP_DigestSignUpdate(mdctx, data.c_str(), data.length()) == 1)
                 {
-                    EVP_DigestSignUpdate(mdctx, data.c_str(), data.length());
                     size_t signature_len = 0;
-                    EVP_DigestSignFinal(mdctx, nullptr, &signature_len);
-                    r->m_digestSize = signature_len;
 
-                    if (r->m_digestSize > 0)
+                    if (EVP_DigestSignFinal(mdctx, nullptr, &signature_len) == 1 && signature_len > 0
+                        && signature_len <= std::numeric_limits<unsigned int>::max())
                     {
-                        r->m_digest = new unsigned char[r->m_digestSize];
-                        if (r->m_digest)
+                        r->m_digest = new unsigned char[signature_len];
+                        if (EVP_DigestSignFinal(mdctx, r->m_digest, &signature_len) == 1)
                         {
-                            EVP_DigestSignFinal(mdctx, r->m_digest, &signature_len);
-                            //  r->m_digestSize = signature_len;
+                            // The second call supplies the actual signature length.
+                            r->m_digestSize = static_cast<unsigned int>(signature_len);
                             r->m_result = RAWSignature::Result::SUCCESS;
                         }
                         else
@@ -179,12 +191,15 @@ std::shared_ptr<JWT::RAWSignature> JWT::createRSASignature(int hashType, const s
 
 int JWT::validateRSASignature(int hashType, const std::string &data, const char *signature, unsigned int signatureLength)
 {
-    int error = 0;
+    int error = -1;
     EVP_PKEY *pkey = nullptr;
-    RSA *rsa = nullptr;
     BIO *bio = nullptr;
 
     // Read the public key from a string
+    if (m_publicSecret.size() > static_cast<size_t>(std::numeric_limits<int>::max()))
+    {
+        return error;
+    }
     bio = BIO_new_mem_buf(m_publicSecret.data(), m_publicSecret.size());
     if (bio)
     {
@@ -192,17 +207,18 @@ int JWT::validateRSASignature(int hashType, const std::string &data, const char 
         BIO_free(bio);
         if (pkey)
         {
-            // Verificar el JWT utilizando RS256
+            // Verify every operation before accepting the final result.
             EVP_MD_CTX *mdctx = EVP_MD_CTX_new();
             if (mdctx)
             {
-                EVP_DigestVerifyInit(mdctx, nullptr, EVP_get_digestbynid(hashType), nullptr, pkey);
-                EVP_DigestVerifyUpdate(mdctx, data.c_str(), data.length());
+                if (EVP_PKEY_base_id(pkey) == EVP_PKEY_RSA
+                    && EVP_DigestVerifyInit(mdctx, nullptr, EVP_get_digestbynid(hashType), nullptr, pkey) == 1
+                    && EVP_DigestVerifyUpdate(mdctx, data.c_str(), data.length()) == 1)
+                {
+                    error = EVP_DigestVerifyFinal(mdctx, reinterpret_cast<const unsigned char *>(signature), signatureLength) == 1 ? 0 : -1;
+                }
 
-                // TODO: signatureLength can be greater and don't affect the validation?
-                error = EVP_DigestVerifyFinal(mdctx, reinterpret_cast<const unsigned char *>(signature), signatureLength) == 1 ? 0 : -1;
-
-                // Liberar recursos
+                // Release the verification context on either result.
                 EVP_MD_CTX_free(mdctx);
             }
 
@@ -377,7 +393,7 @@ std::string JWT::verifyErrorToString(VerifyError errors)
         { 1u << 0, "malformed" }, { 1u << 1, "invalid base64" }, { 1u << 2, "bad header json" },
         { 1u << 3, "unsupported algorithm" }, { 1u << 4, "signature mismatch" },
         { 1u << 5, "revoked" }, { 1u << 6, "expired" }, { 1u << 7, "not yet valid" },
-        { 1u << 8, "callback rejected" }
+        { 1u << 8, "callback rejected" }, { 1u << 15, "unknown verification error" }
     };
     for (const auto &entry : table)
     {
@@ -417,13 +433,16 @@ bool JWT::verify(std::string_view fullSignedToken, Token *tokenPayloadOutput, Ve
     {
         tokenPayloadOutput = &dummyToken;
     }
+    // Reusing an output token must not preserve a previous verification result.
+    *tokenPayloadOutput = Token{};
 
     // Find the positions of the '.' characters that separate the header, payload, and signature
     size_t pos_header = fullSignedToken.find('.');
     size_t pos_payload = fullSignedToken.rfind('.');
 
     // If any of the '.' characters are not found or are in the wrong order, return false
-    if (pos_header == std::string::npos || pos_payload == std::string::npos || pos_header >= pos_payload)
+    if (pos_header == std::string::npos || pos_payload == std::string::npos || pos_header >= pos_payload
+        || fullSignedToken.find('.', pos_header + 1) != pos_payload)
     {
         return report(VerifyError::MALFORMED);
     }
@@ -444,77 +463,76 @@ bool JWT::verify(std::string_view fullSignedToken, Token *tokenPayloadOutput, Ve
         return report(VerifyError::BASE64_INVALID);
     }
 
-    // If we have a backchannel to check the token itself, check trough backchannel.
+    bool isSignatureVerified = false;
+    const std::string cacheKey(fullSignedToken);
+
+    // Remote, cached and local results share payload and claim checks below.
     if (verificationCallback)
     {
-        if (verificationCallback(fullSignedToken))
-        {
-            tokenPayloadOutput->decodePayload(payload_str);
-            tokenPayloadOutput->setSignatureVerified(true);
-
-            return tokenPayloadOutput->isValid();
-        }
-        else
+        isSignatureVerified = verificationCallback(fullSignedToken);
+        if (!isSignatureVerified)
         {
             // Failed to validate remotely, don't continue locally.
             return report(VerifyError::CALLBACK_REJECTED);
         }
     }
-
-    // Check if the token is already in the cache
-    if (m_cache.checkToken(payload_str))
+    else
     {
-        tokenPayloadOutput->decodePayload(payload_str);
-        tokenPayloadOutput->setSignatureVerified(true);
+        // Parse the JSON header using the Boost.JSON library
+        boost::json::value header_json;
+        Mantids30::DataFormat::JSON::Reader charReader;
+        if (!charReader.parse(header_str, header_json))
+        {
+            // If the header cannot be parsed, return false
+            return report(VerifyError::HEADER_JSON_INVALID);
+        }
 
-        // Return if verified and not expired.
-        return tokenPayloadOutput->isValid();
-    }
-
-    // Parse the JSON header using the Boost.JSON library
-    boost::json::value header_json;
-    Mantids30::DataFormat::JSON::Reader charReader;
-    if (!charReader.parse(header_str, header_json))
-    {
-        // If the header cannot be parsed, return false
-        return report(VerifyError::HEADER_JSON_INVALID);
-    }
-
-    bool isSignatureVerified = false;
-
-    // Check that the header algorithm is supported
-    std::string_view incomingAlgorithm = Mantids30::DataFormat::JSON::ASSTRING(header_json, "alg", "");
-    if (!isAlgorithmSupported(incomingAlgorithm))
-    {
-        return report(VerifyError::ALG_NOT_SUPPORTED);
-    }
-
-    if (isHMACAlgorithm(incomingAlgorithm))
-    {
-        // Create the signature using the header and payload, and compare with the decoded signature
-        std::shared_ptr<RAWSignature> computed_signature = createSignature(header_b64 + '.' + payload_b64);
-        if (computed_signature->m_result != RAWSignature::Result::SUCCESS)
+        // Check that the header algorithm is supported
+        std::string_view incomingAlgorithm = Mantids30::DataFormat::JSON::ASSTRING(header_json, "alg", "");
+        if (!isAlgorithmSupported(incomingAlgorithm))
+        {
+            return report(VerifyError::ALG_NOT_SUPPORTED);
+        }
+        if (incomingAlgorithm != AlgorithmDetails(m_algorithm).algorithmStr)
         {
             return report(VerifyError::SIGNATURE_MISMATCH);
         }
 
-        isSignatureVerified = false;
-
-        if (computed_signature->m_digestSize > 0 && computed_signature->m_digestSize == signature_str.size())
+        isSignatureVerified = m_cache.checkToken(cacheKey);
+        if (!isSignatureVerified && isHMACAlgorithm(incomingAlgorithm))
         {
-            isSignatureVerified = memcmp(computed_signature->m_digest, signature_str.data(), computed_signature->m_digestSize) == 0;
+            // Create the signature using the header and payload, and compare with the decoded signature
+            std::shared_ptr<RAWSignature> computed_signature = createSignature(header_b64 + '.' + payload_b64);
+            if (computed_signature->m_result != RAWSignature::Result::SUCCESS)
+            {
+                return report(VerifyError::SIGNATURE_MISMATCH);
+            }
+
+            isSignatureVerified = false;
+
+            if (computed_signature->m_digestSize > 0 && computed_signature->m_digestSize == signature_str.size())
+            {
+                isSignatureVerified = memcmp(computed_signature->m_digest, signature_str.data(), computed_signature->m_digestSize) == 0;
+            }
         }
-    }
-    else if (isRSAAlgorithm(incomingAlgorithm))
-    {
-        // Create the signature using the header and payload, and compare with the decoded signature
-        isSignatureVerified = validateRSASignature(getHashTypeNumber(), header_b64 + '.' + payload_b64, signature_str.data(), signature_str.size()) == 0;
+        else if (!isSignatureVerified && isRSAAlgorithm(incomingAlgorithm)
+                 && signature_str.size() <= std::numeric_limits<unsigned int>::max())
+        {
+            // Create the signature using the header and payload, and compare with the decoded signature
+            isSignatureVerified = validateRSASignature(getHashTypeNumber(), header_b64 + '.' + payload_b64, signature_str.data(), signature_str.size()) == 0;
+        }
     }
 
     if (isSignatureVerified)
     {
-        tokenPayloadOutput->decodePayload(payload_str);
-        m_cache.add(payload_str);
+        if (!tokenPayloadOutput->decodePayload(payload_str))
+        {
+            return report(VerifyError::UNKNOWN);
+        }
+        if (!verificationCallback)
+        {
+            m_cache.add(cacheKey);
+        }
     }
     tokenPayloadOutput->setSignatureVerified(isSignatureVerified);
     tokenPayloadOutput->setRevoked(m_revocation.isSignatureRevoked(signature_str));
@@ -549,12 +567,18 @@ bool JWT::verify(std::string_view fullSignedToken, Token *tokenPayloadOutput, Ve
 
 bool JWT::decodeNoVerify(std::string_view fullSignedToken, Token *tokenPayloadOutput)
 {
+    if (!tokenPayloadOutput)
+    {
+        return false;
+    }
+    *tokenPayloadOutput = Token{};
     // Find the positions of the '.' characters that separate the header, payload, and signature
     size_t pos_header = fullSignedToken.find('.');
     size_t pos_payload = fullSignedToken.rfind('.');
 
     // If any of the '.' characters are not found or are in the wrong order, return false
-    if (pos_header == std::string::npos || pos_payload == std::string::npos || pos_header >= pos_payload)
+    if (pos_header == std::string::npos || pos_payload == std::string::npos || pos_header >= pos_payload
+        || fullSignedToken.find('.', pos_header + 1) != pos_payload)
     {
         return false;
     }

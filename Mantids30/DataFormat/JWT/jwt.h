@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <atomic>
 #include <condition_variable>
 #include <ctime>
@@ -100,6 +101,7 @@ public:
 
         [[nodiscard]] std::string exportPayload() const;
 
+        /** @brief Decode an object payload, resetting prior claims and verification state. */
         bool decodePayload(const std::string &payload);
 
         // Getter functions for standard claims
@@ -125,6 +127,7 @@ public:
 
         [[nodiscard]] boost::json::value getAllScopesAsJSON();
 
+        /** @brief Append a scope, replacing a missing or non-array scopes claim. */
         void addScope(std::string_view scopeId);
 
         [[nodiscard]] bool hasScope(std::string_view scopeId) const;
@@ -133,6 +136,7 @@ public:
 
         [[nodiscard]] boost::json::value getAllRolesAsJSON();
 
+        /** @brief Append a role, replacing a missing or non-array roles claim. */
         void addRole(std::string_view roleId);
 
         [[nodiscard]] bool hasRole(std::string_view roleId) const;
@@ -180,11 +184,10 @@ public:
     public:
         Cache() = default;
 
-        // Copy constructor (thread-safe)
+        /** @brief Copy a consistent snapshot of the source cache. */
         Cache(const Cache &other)
         {
-            // Lock the destination's mutex to prevent concurrent modifications
-            std::unique_lock<std::shared_mutex> lockThis(m_cachedTokensMutex);
+            std::shared_lock<std::shared_mutex> lockOther(other.m_cachedTokensMutex);
 
             // Copy data
             m_cacheMaxByteCount = other.m_cacheMaxByteCount;
@@ -194,13 +197,14 @@ public:
             m_cacheQueue = other.m_cacheQueue;
         }
 
-        // Copy assignment operator (thread-safe)
+        /** @brief Assign a consistent snapshot without deadlocking opposite assignments. */
         Cache &operator=(const Cache &other)
         {
             if (this != &other)
             {
-                // Lock the destination's mutex to prevent concurrent modifications
-                std::unique_lock<std::shared_mutex> lockThis(m_cachedTokensMutex);
+                std::unique_lock<std::shared_mutex> lockThis(m_cachedTokensMutex, std::defer_lock);
+                std::shared_lock<std::shared_mutex> lockOther(other.m_cachedTokensMutex, std::defer_lock);
+                std::lock(lockThis, lockOther);
 
                 // Copy data
                 m_cacheMaxByteCount = other.m_cacheMaxByteCount;
@@ -214,14 +218,17 @@ public:
 
         // Cache functions:
         [[nodiscard]] bool checkToken(const std::string &payload);
+        /** @brief Cache an entry once, evicting older entries to respect the byte limit. */
         void add(const std::string &payload);
         void evictCache();
 
         void setCacheMaxByteCount(std::size_t maxByteCount);
         [[nodiscard]] std::size_t getCacheMaxByteCount();
+        /** @brief Remove all entries and reset byte accounting. */
         void clear();
 
         [[nodiscard]] bool isEnabled();
+        /** @brief Enable caching, or disable it and reset all cached state. */
         void setEnabled(bool newEnabled);
 
     private:
@@ -230,7 +237,7 @@ public:
         bool m_enabled = false;
         std::unordered_map<std::string, bool> m_tokenCache;
         std::queue<std::string> m_cacheQueue;
-        std::shared_mutex m_cachedTokensMutex;
+        mutable std::shared_mutex m_cachedTokensMutex;
     };
 
     class Revocation
@@ -239,56 +246,56 @@ public:
         Revocation();
         ~Revocation();
 
-        // Copy constructor
+        /** @brief Copy entries and interval while starting an independent collector. */
         Revocation(const Revocation &other)
+            : Revocation()
         {
-            // Lock the destination's mutex to prevent concurrent modifications
-            std::unique_lock<std::shared_mutex> lockThis(m_revokedTokensMutex);
-
-            // Copy the data
-            m_expirationSignatures = other.m_expirationSignatures;
-            m_revokedTokens = other.m_revokedTokens;
-            m_stopGarbageCollector = static_cast<bool>(other.m_stopGarbageCollector);
-            m_garbageCollectorInterval = other.m_garbageCollectorInterval;
+            *this = other;
         }
 
-        // Copy assignment operator
+        /** @brief Copy synchronized data without copying the collector lifecycle. */
         Revocation &operator=(const Revocation &other)
         {
             if (this != &other)
             {
-                // Lock the destination's mutex to prevent concurrent modifications
-                std::unique_lock<std::shared_mutex> lockThis(m_revokedTokensMutex);
+                // The collector also holds its interval mutex while pruning entries.
+                std::scoped_lock lock(m_revokedTokensMutex, other.m_revokedTokensMutex,
+                                      m_garbageCollectorMutex, other.m_garbageCollectorMutex);
 
                 // Copy the data
                 m_expirationSignatures = other.m_expirationSignatures;
                 m_revokedTokens = other.m_revokedTokens;
                 m_garbageCollectorInterval = other.m_garbageCollectorInterval;
-                m_stopGarbageCollector = other.m_stopGarbageCollector.load();
+                m_garbageCollectorCondition.notify_one();
             }
             return *this;
         }
 
         // Revokation functions...
+        /** @brief Revoke a signature until the latest expiration supplied for it. */
         void addToRevocationList(const std::string &signature, std::time_t expirationTime);
         [[nodiscard]] bool isSignatureRevoked(const std::string &signature);
         void removeExpiredTokensFromRevocationList();
+        /** @brief Remove all revoked signatures and their expiration records. */
         void clear();
 
+        /** @brief Read the collector interval under its mutex. */
         [[nodiscard]] std::chrono::seconds garbageCollectorInterval() const;
+        /** @brief Update the interval and wake the collector to apply it. */
         void setGarbageCollectorInterval(const std::chrono::seconds &newGarbageCollectorInterval);
 
     private:
+        /** @brief Periodically prune expired signatures until destruction. */
         void garbageCollector();
 
         std::multimap<std::time_t, std::string> m_expirationSignatures;
         std::set<std::string> m_revokedTokens;
-        std::shared_mutex m_revokedTokensMutex;
+        mutable std::shared_mutex m_revokedTokensMutex;
 
         std::thread m_garbageCollectorThread;
         std::atomic_bool m_stopGarbageCollector{false};
         std::condition_variable m_garbageCollectorCondition;
-        std::mutex m_garbageCollectorMutex;
+        mutable std::mutex m_garbageCollectorMutex;
         std::chrono::seconds m_garbageCollectorInterval{std::chrono::seconds(10)};
     };
 
@@ -299,6 +306,31 @@ public:
     struct RAWSignature
     {
         RAWSignature() = default;
+        /** @brief Copy the owned digest instead of sharing its allocation. */
+        RAWSignature(const RAWSignature &other)
+            : m_result(other.m_result), m_digestSize(other.m_digestSize)
+        {
+            if (other.m_digest)
+            {
+                m_digest = new unsigned char[m_digestSize];
+                std::copy_n(other.m_digest, m_digestSize, m_digest);
+            }
+        }
+
+        /** @brief Replace the digest with an independent copy, including self-assignment. */
+        RAWSignature &operator=(const RAWSignature &other)
+        {
+            if (this != &other)
+            {
+                RAWSignature copy(other);
+                std::swap(m_result, copy.m_result);
+                std::swap(m_digest, copy.m_digest);
+                std::swap(m_digestSize, copy.m_digestSize);
+            }
+            return *this;
+        }
+
+        /** @brief Release the owned digest. */
         ~RAWSignature()
         {
             delete[] m_digest;
@@ -403,6 +435,7 @@ public:
      *
      * @param fullSignedToken JWT token String to verify
      * @param tokenPayloadOutput Optional parameter where the token will be decoded to
+     *        (previous output state is reset before verification).
      * @param errors Optional pointer to a VerifyError that receives the failure
      *               reasons (bitmask, NONE on success). If nullptr, no error is
      *               reported (fully backward compatible with the 1/2-arg form).
@@ -425,8 +458,8 @@ public:
      *
      * @param fullSignedToken JWT token String to decode
      * @param tokenPayloadOutput Mandatory parameter where the token will be decoded to
-     * @return true if signature is valid
-     * @return false if signature is invalid
+     * @return true if an object payload was decoded; its signature remains unverified.
+     * @return false if the token is malformed, its payload is invalid or output is null.
      */
     static bool decodeNoVerify(std::string_view fullSignedToken, Token *tokenPayloadOutput);
 

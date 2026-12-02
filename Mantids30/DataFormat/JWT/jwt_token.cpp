@@ -60,8 +60,18 @@ std::string JWT::Token::exportPayload() const
 
 bool JWT::Token::decodePayload(const std::string &payload)
 {
+    // A new payload is never already verified, including after a failed decode.
+    m_claims = boost::json::object{};
+    m_signatureVerified = false;
+    m_revoked = false;
+    boost::json::value claims;
     Mantids30::DataFormat::JSON::Reader reader;
-    return reader.parse(payload, m_claims);
+    if (!reader.parse(payload, claims) || !claims.is_object())
+    {
+        return false;
+    }
+    m_claims = std::move(claims);
+    return true;
 }
 
 std::string_view JWT::Token::getIssuer() const
@@ -140,7 +150,7 @@ boost::json::value JWT::Token::getAllRolesAsJSON()
 
 void JWT::Token::addRole(std::string_view roleId)
 {
-    if (!Mantids30::DataFormat::JSON::HAS_MEMBER(m_claims, "roles"))
+    if (!Mantids30::DataFormat::JSON::MEMBER_OR_NULL(m_claims, "roles").is_array())
     {
         m_claims.as_object()["roles"] = boost::json::array{};
     }
@@ -191,7 +201,7 @@ boost::json::value JWT::Token::getAllScopesAsJSON()
 
 void JWT::Token::addScope(std::string_view scopeId)
 {
-    if (!Mantids30::DataFormat::JSON::HAS_MEMBER(m_claims, "scopes"))
+    if (!Mantids30::DataFormat::JSON::MEMBER_OR_NULL(m_claims, "scopes").is_array())
     {
         m_claims.as_object()["scopes"] = boost::json::array{};
     }

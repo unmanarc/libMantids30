@@ -23,6 +23,14 @@ target_link_libraries(json_styled_serialization_test PRIVATE Mantids30_DataForma
 add_test(NAME json_styled_serialization COMMAND json_styled_serialization_test)
 set_tests_properties(json_styled_serialization PROPERTIES TIMEOUT 20 LABELS "json")
 
+add_executable(dataformat_regression_test dataformat_regression_test.cpp)
+target_include_directories(dataformat_regression_test PRIVATE ${CMAKE_SOURCE_DIR})
+target_link_libraries(dataformat_regression_test PRIVATE Mantids30_DataFormat_JSON Mantids30_DataFormat_JWT Threads::Threads)
+foreach(group json stream jwt cache algorithms revocation copies)
+    add_test(NAME dataformat_${group}_regression COMMAND dataformat_regression_test ${group})
+    set_tests_properties(dataformat_${group}_regression PROPERTIES TIMEOUT 20 LABELS "dataformat")
+endforeach()
+
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     add_executable(json_config_directory_test config_directory_test.cpp)
     target_include_directories(json_config_directory_test PRIVATE ${CMAKE_SOURCE_DIR})

@@ -1,4 +1,5 @@
 #include "jwt.h"
+#include <algorithm>
 
 using namespace Mantids30::DataFormat;
 
@@ -9,7 +10,11 @@ JWT::Revocation::Revocation()
 
 JWT::Revocation::~Revocation()
 {
-    m_stopGarbageCollector = true;
+    {
+        // Synchronize with wait_for() so a shutdown notification cannot be lost.
+        std::lock_guard<std::mutex> lock(m_garbageCollectorMutex);
+        m_stopGarbageCollector = true;
+    }
     m_garbageCollectorCondition.notify_one();
     if (m_garbageCollectorThread.joinable())
     {
@@ -20,6 +25,20 @@ JWT::Revocation::~Revocation()
 void JWT::Revocation::addToRevocationList(const std::string &signature, time_t expirationTime)
 {
     std::unique_lock<std::shared_mutex> writeLock(m_revokedTokensMutex);
+    if (m_revokedTokens.find(signature) != m_revokedTokens.end())
+    {
+        // Keep one expiration record; a shorter duplicate must not undo a later one.
+        const auto existing = std::find_if(m_expirationSignatures.begin(), m_expirationSignatures.end(),
+                                           [&](const auto &entry) { return entry.second == signature; });
+        if (existing != m_expirationSignatures.end())
+        {
+            if (existing->first >= expirationTime)
+            {
+                return;
+            }
+            m_expirationSignatures.erase(existing);
+        }
+    }
     m_expirationSignatures.insert({expirationTime, signature});
     m_revokedTokens.insert(signature);
 }
@@ -28,8 +47,14 @@ bool JWT::Revocation::isSignatureRevoked(const std::string &signature)
 {
     std::shared_lock<std::shared_mutex> readLock(m_revokedTokensMutex);
 
-    // TODO: can you modify a signature to ...
     return m_revokedTokens.find(signature) != m_revokedTokens.end();
+}
+
+void JWT::Revocation::clear()
+{
+    std::unique_lock<std::shared_mutex> writeLock(m_revokedTokensMutex);
+    m_expirationSignatures.clear();
+    m_revokedTokens.clear();
 }
 
 void JWT::Revocation::removeExpiredTokensFromRevocationList()
@@ -48,12 +73,17 @@ void JWT::Revocation::removeExpiredTokensFromRevocationList()
 
 std::chrono::seconds JWT::Revocation::garbageCollectorInterval() const
 {
+    std::lock_guard<std::mutex> lock(m_garbageCollectorMutex);
     return m_garbageCollectorInterval;
 }
 
 void JWT::Revocation::setGarbageCollectorInterval(const std::chrono::seconds &newGarbageCollectorInterval)
 {
-    m_garbageCollectorInterval = newGarbageCollectorInterval;
+    {
+        std::lock_guard<std::mutex> lock(m_garbageCollectorMutex);
+        m_garbageCollectorInterval = newGarbageCollectorInterval;
+    }
+    m_garbageCollectorCondition.notify_one();
 }
 
 void JWT::Revocation::garbageCollector()

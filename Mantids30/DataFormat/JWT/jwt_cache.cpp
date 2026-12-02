@@ -8,12 +8,6 @@ void JWT::Cache::setCacheMaxByteCount(std::size_t maxByteCount)
     {
         std::unique_lock<std::shared_mutex> writeLock(m_cachedTokensMutex);
 
-        bool doEvict = false;
-        if (m_cacheMaxByteCount > maxByteCount)
-        {
-            doEvict = true;
-        }
-
         m_cacheMaxByteCount = maxByteCount;
     }
     evictCache();
@@ -33,6 +27,7 @@ void JWT::Cache::clear()
         m_cacheQueue.pop();
     }
     m_tokenCache.clear();
+    m_cacheCurrentByteCount = 0;
 }
 
 bool JWT::Cache::isEnabled()
@@ -52,6 +47,7 @@ void JWT::Cache::setEnabled(bool newEnabled)
             m_cacheQueue.pop();
         }
         m_tokenCache.clear();
+        m_cacheCurrentByteCount = 0;
     }
     m_enabled = newEnabled;
 }
@@ -78,11 +74,24 @@ void JWT::Cache::add(const std::string &payload)
         // TODO: use hash instead? / payload can be huge.
 
         // Don't add anything to the cache...
-        if (!m_enabled)
+        if (!m_enabled || m_tokenCache.find(payload) != m_tokenCache.end())
         {
             return;
         }
 
+        // Evict before adding so byte accounting cannot overflow.
+        while (!m_cacheQueue.empty() && (payload.size() > m_cacheMaxByteCount
+               || m_cacheCurrentByteCount > m_cacheMaxByteCount - payload.size()))
+        {
+            const std::string &evictedToken = m_cacheQueue.front();
+            m_cacheCurrentByteCount -= evictedToken.size();
+            m_tokenCache.erase(evictedToken);
+            m_cacheQueue.pop();
+        }
+        if (payload.size() > m_cacheMaxByteCount)
+        {
+            return;
+        }
         m_cacheQueue.push(payload);
         m_tokenCache[payload] = true;
         m_cacheCurrentByteCount += payload.size();

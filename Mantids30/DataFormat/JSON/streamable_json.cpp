@@ -9,19 +9,20 @@ using namespace Mantids30;
 
 bool StreamableJSON::streamTo(Mantids30::Core::Memory::Streams::StreamableObject *out)
 {
-    Mantids30::Core::Memory::Streams::WriteStatus cur;
+    // Serialization must not replace pending input (size() also calls streamTo()).
+    std::string serialized;
 
     if (!m_isFormatted)
     {
-        m_strValue = Mantids30::DataFormat::JSON::toString(m_root);
+        serialized = Mantids30::DataFormat::JSON::toString(m_root);
     }
     else
     {
         // boost::json::serialize produces compact JSON (no trailing newline).
-        m_strValue = boost::json::serialize(m_root);
+        serialized = boost::json::serialize(m_root);
     }
 
-    return out->writeFullStream(m_strValue.c_str(), m_strValue.size());
+    return out->writeFullStream(serialized.c_str(), serialized.size());
 }
 
 std::optional<size_t> StreamableJSON::writeImpl(const void *buf, const size_t &count)
@@ -41,7 +42,9 @@ std::optional<size_t> StreamableJSON::writeImpl(const void *buf, const size_t &c
     }
 
     // ...
-    if (m_strValue.size() + count > m_maxSize)
+    // Subtraction avoids overflowing the size check before copying the input.
+    if (m_strValue.size() > m_maxSize || count > m_maxSize - m_strValue.size()
+        || count > static_cast<size_t>(std::numeric_limits<ssize_t>::max()))
     {
         // Container Full! Can't process this information.
         // There is no sense to process an incomplete JSON.
@@ -77,6 +80,8 @@ void StreamableJSON::clear()
     boost::json::value x;
     m_root = x;
     m_strValue.clear();
+    m_isFull = false;
+    writeStatus.reset();
 }
 
 boost::json::value *StreamableJSON::processValue()
