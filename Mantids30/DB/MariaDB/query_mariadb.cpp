@@ -2,6 +2,7 @@
 #include "sqlconnector_mariadb.h"
 #include <Mantids30/Core/Helpers/mem.h>
 #include <Mantids30/Core/Memory/a_allvars.h>
+#include <algorithm>
 #include <cstring>
 #include <limits>
 #include <memory>
@@ -25,7 +26,7 @@ Query_MariaDB::~Query_MariaDB()
     {
         if (m_bindedInputParams[pos].buffer)
         {
-            if (m_bindedInputParams[pos].buffer_type == MYSQL_TYPE_LONGLONG && m_bindedInputParams[pos].is_unsigned)
+            if (m_bindedInputParams[pos].buffer_type == MYSQL_TYPE_LONGLONG)
             {
                 if (m_bindedInputParams[pos].is_unsigned)
                 {
@@ -47,12 +48,12 @@ Query_MariaDB::~Query_MariaDB()
             {
                 if (m_bindedInputParams[pos].is_unsigned)
                 {
-                    unsigned long *buffer = static_cast<unsigned long *>(m_bindedInputParams[pos].buffer);
+                    uint32_t *buffer = static_cast<uint32_t *>(m_bindedInputParams[pos].buffer);
                     delete buffer;
                 }
                 else
                 {
-                    long *buffer = static_cast<long *>(m_bindedInputParams[pos].buffer);
+                    int32_t *buffer = static_cast<int32_t *>(m_bindedInputParams[pos].buffer);
                     delete buffer;
                 }
             }
@@ -100,10 +101,19 @@ Query_MariaDB::~Query_MariaDB()
 }
 bool Query_MariaDB::step0()
 {
-    bool r = mysql_stmt_fetch(m_stmt) == 0;
-
-    if (!r)
+    if (!m_stmt)
     {
+        return false;
+    }
+    m_lastSQLReturnValue = mysql_stmt_fetch(m_stmt);
+    if (m_lastSQLReturnValue == MYSQL_NO_DATA)
+    {
+        return false;
+    }
+    if (m_lastSQLReturnValue != 0 && m_lastSQLReturnValue != MYSQL_DATA_TRUNCATED)
+    {
+        m_lastSQLError = mysql_stmt_error(m_stmt);
+        setError(Result::RESULTS_FAILED);
         return false;
     }
 
@@ -116,7 +126,7 @@ bool Query_MariaDB::step0()
 
         unsigned char cRetBoolean = 0;
         MYSQL_BIND result = {};
-        my_bool bIsNull;
+        my_bool bIsNull = 0;
         result.is_null = &bIsNull;
 
         switch (outputVar->getVarType())
@@ -172,26 +182,15 @@ bool Query_MariaDB::step0()
         case Mantids30::Core::Memory::Abstract::Var::Type::BIN:
         {
             unsigned long varSize = mariaDBfetchVarSize(col, MYSQL_TYPE_BLOB);
-            if (varSize > 0)
-            {
-                sBin = std::make_shared<Mantids30::Core::Memory::Abstract::BINARY::ByteArray>(varSize);
-                result.buffer_type = MYSQL_TYPE_BLOB;
-                result.buffer = sBin->ptr;
-                result.buffer_length = sBin->dataSize;
-                // TODO: handle truncated?
-            }
-            // fetch later.
+            // Allocate a terminator even for an empty non-null value.
+            sBin = std::make_shared<Mantids30::Core::Memory::Abstract::BINARY::ByteArray>(varSize + 1);
+            sBin->dataSize = varSize;
+            result.buffer_type = MYSQL_TYPE_BLOB;
+            result.buffer = sBin->ptr;
+            result.buffer_length = sBin->dataSize;
         }
         break;
         case Mantids30::Core::Memory::Abstract::Var::Type::VARCHAR:
-        {
-            // This will copy the memory.
-            result.buffer_type = MYSQL_TYPE_STRING;
-            result.length = ABSTRACT_PTR_AS(VARCHAR, outputVar)->getFillSizePTR();
-            result.buffer = outputVar->getDirectMemory();
-            result.buffer_length = ABSTRACT_PTR_AS(VARCHAR, outputVar)->getVarSize();
-        }
-        break;
         case Mantids30::Core::Memory::Abstract::Var::Type::STRING:
         case Mantids30::Core::Memory::Abstract::Var::Type::STRINGLIST:
         case Mantids30::Core::Memory::Abstract::Var::Type::DATETIME:
@@ -201,14 +200,12 @@ bool Query_MariaDB::step0()
         case Mantids30::Core::Memory::Abstract::Var::Type::PTR:
         {
             unsigned long varSize = mariaDBfetchVarSize(col, MYSQL_TYPE_STRING);
-            if (varSize > 0)
-            {
-                sBin = std::make_shared<Mantids30::Core::Memory::Abstract::BINARY::ByteArray>(varSize);
-                result.buffer_type = MYSQL_TYPE_STRING;
-                result.buffer = sBin->ptr;
-                result.buffer_length = sBin->dataSize;
-                // TODO: handle truncated?
-            }
+            // Allocate a terminator even for an empty non-null value.
+            sBin = std::make_shared<Mantids30::Core::Memory::Abstract::BINARY::ByteArray>(varSize + 1);
+            sBin->dataSize = varSize;
+            result.buffer_type = MYSQL_TYPE_STRING;
+            result.buffer = sBin->ptr;
+            result.buffer_length = sBin->dataSize;
         }
         break;
         case Mantids30::Core::Memory::Abstract::Var::Type::VOID_VALUE:
@@ -218,7 +215,12 @@ bool Query_MariaDB::step0()
         }
 
         // fetch the column:
-        mysql_stmt_fetch_column(m_stmt, &result, col, 0);
+        if (mysql_stmt_fetch_column(m_stmt, &result, col, 0) != 0)
+        {
+            m_lastSQLError = mysql_stmt_error(m_stmt);
+            setError(Result::RESULTS_FAILED);
+            return false;
+        }
 
         if (bIsNull)
         {
@@ -240,9 +242,14 @@ bool Query_MariaDB::step0()
                     ABSTRACT_PTR_AS(BINARY, outputVar)->setValue(sBin.get());
                 }
                 break;
+                case Mantids30::Core::Memory::Abstract::Var::Type::VARCHAR:
+                {
+                    ABSTRACT_PTR_AS(VARCHAR, outputVar)->fromString(std::string_view(sBin->ptr, sBin->dataSize));
+                }
+                break;
                 case Mantids30::Core::Memory::Abstract::Var::Type::STRING:
                 {
-                    ABSTRACT_PTR_AS(STRING, outputVar)->setValue(sBin->ptr);
+                    ABSTRACT_PTR_AS(STRING, outputVar)->setValue(std::string(sBin->ptr, sBin->dataSize));
                 }
                 break;
                 case Mantids30::Core::Memory::Abstract::Var::Type::STRINGLIST:
@@ -282,6 +289,21 @@ bool Query_MariaDB::step0()
         }
 
         m_fieldIsNull.push_back(bIsNull);
+    }
+
+    for (size_t col = m_resultVars.size(); col < mysql_stmt_field_count(m_stmt); col++)
+    {
+        MYSQL_BIND result = {};
+        my_bool isNull = 0;
+        result.buffer_type = MYSQL_TYPE_STRING;
+        result.is_null = &isNull;
+        if (mysql_stmt_fetch_column(m_stmt, &result, col, 0) != 0)
+        {
+            m_lastSQLError = mysql_stmt_error(m_stmt);
+            setError(Result::RESULTS_FAILED);
+            return false;
+        }
+        m_fieldIsNull.push_back(isNull);
     }
 
     return true;
@@ -354,7 +376,7 @@ bool Query_MariaDB::postBindInputVars()
         break;
         case Mantids30::Core::Memory::Abstract::Var::Type::INT32:
         {
-            long *buffer = new long;
+            int32_t *buffer = new int32_t;
             (*buffer) = ABSTRACT_SPTR_AS(INT32, m_inputVars[m_keysByPos[pos]])->getValue();
 
             m_bindedInputParams[pos].buffer_type = MYSQL_TYPE_LONG;
@@ -392,7 +414,7 @@ bool Query_MariaDB::postBindInputVars()
         break;
         case Mantids30::Core::Memory::Abstract::Var::Type::UINT32:
         {
-            unsigned long *buffer = new unsigned long;
+            uint32_t *buffer = new uint32_t;
             (*buffer) = ABSTRACT_SPTR_AS(UINT32, m_inputVars[m_keysByPos[pos]])->getValue();
 
             m_bindedInputParams[pos].buffer_type = MYSQL_TYPE_LONG;
@@ -423,16 +445,17 @@ bool Query_MariaDB::postBindInputVars()
         {
             Mantids30::Core::Memory::Abstract::BINARY::ByteArray *i = ABSTRACT_SPTR_AS(BINARY, m_inputVars[m_keysByPos[pos]])->getValue();
             m_bindedInputParams[pos].buffer_type = MYSQL_TYPE_BLOB;
-            m_bindedInputParams[pos].buffer_length = i->dataSize;
-            m_bindedInputParams[pos].buffer = i->ptr;
+            std::unique_lock<std::shared_mutex> lock(i->mutex, std::adopt_lock);
+            auto data = createDestroyableStringForInput(i->dataSize ? std::string(i->ptr, i->dataSize) : std::string());
+            m_bindedInputParams[pos].buffer_length = data->size();
+            m_bindedInputParams[pos].buffer = data->data();
         }
         break;
         case Mantids30::Core::Memory::Abstract::Var::Type::VARCHAR:
         {
             m_bindedInputParams[pos].buffer_type = MYSQL_TYPE_STRING;
             m_bindedInputParams[pos].buffer_length = strnlen(ABSTRACT_SPTR_AS(VARCHAR, m_inputVars[m_keysByPos[pos]])->getValue(),
-                                                             ABSTRACT_SPTR_AS(VARCHAR, m_inputVars[m_keysByPos[pos]])->getVarSize())
-                                                     + 1;
+                                                             ABSTRACT_SPTR_AS(VARCHAR, m_inputVars[m_keysByPos[pos]])->getVarSize());
             m_bindedInputParams[pos].buffer = ABSTRACT_SPTR_AS(VARCHAR, m_inputVars[m_keysByPos[pos]])->getValue();
         }
         break;
@@ -440,8 +463,8 @@ bool Query_MariaDB::postBindInputVars()
         {
             void *ptr = ABSTRACT_SPTR_AS(PTR, m_inputVars[m_keysByPos[pos]])->getValue();
             // Threat PTR as char * (be careful, we should receive strlen compatible string, without null termination will result in an undefined behaviour)
-            m_bindedInputParams[pos].buffer_type = MYSQL_TYPE_STRING;
-            m_bindedInputParams[pos].buffer_length = strnlen(static_cast<char *>(ptr), std::numeric_limits<uint32_t>::max());
+            m_bindedInputParams[pos].buffer_type = ptr ? MYSQL_TYPE_STRING : MYSQL_TYPE_NULL;
+            m_bindedInputParams[pos].buffer_length = ptr ? strnlen(static_cast<char *>(ptr), std::numeric_limits<uint32_t>::max()) : 0;
             m_bindedInputParams[pos].buffer = static_cast<char *>(ptr);
         }
         break;
@@ -500,6 +523,7 @@ bool Query_MariaDB::postBindInputVars()
         }
         break;
         case Mantids30::Core::Memory::Abstract::Var::Type::VOID_VALUE:
+            m_bindedInputParams[pos].buffer_type = MYSQL_TYPE_NULL;
             m_bindedInputParams[pos].is_null_value = 1;
             break;
         }
@@ -513,17 +537,15 @@ int Query_MariaDB::reconnection(const ExecType &execType, bool recursion)
     // Reconnection:
     while (connectionError() && !recursion)
     {
-        // Reconnect here until timeout...
+        // Close the statement before reconnecting: mysql_close invalidates its statements.
+        if (m_stmt)
+        {
+            mysql_stmt_free_result(m_stmt);
+            mysql_stmt_close(m_stmt);
+            m_stmt = nullptr;
+        }
         if ((static_cast<SQLConnector_MariaDB *>(m_pSQLConnector))->reconnect(0xFFFFABCD))
         {
-            // Remove the prepared statement...
-            if (m_stmt)
-            {
-                mysql_stmt_free_result(m_stmt);
-                mysql_stmt_close(m_stmt);
-                m_stmt = nullptr;
-            }
-
             // Reconnected... executing the query again...
             bool result2 = exec0(execType, true);
 
@@ -606,7 +628,12 @@ bool Query_MariaDB::exec0(const ExecType &execType, bool recursion)
     ////////////////
     // Count/convert the parameters into "?"
     // Now we have an ordered array with the keys:
-    if (mysql_stmt_bind_param(m_stmt, m_bindedInputParams))
+    if (mysql_stmt_param_count(m_stmt) != m_keysByPos.size())
+    {
+        m_lastSQLError = "Input variable count does not match query parameters";
+        return false;
+    }
+    if (!m_keysByPos.empty() && mysql_stmt_bind_param(m_stmt, m_bindedInputParams))
     {
         m_lastSQLError = mysql_stmt_error(m_stmt);
         if (m_throwCPPErrorOnQueryFailure)
@@ -649,14 +676,20 @@ bool Query_MariaDB::exec0(const ExecType &execType, bool recursion)
         return false;
     }
 
+    if (m_resultVars.size() > mysql_stmt_field_count(m_stmt))
+    {
+        m_lastSQLError = "More result variables than query columns";
+        return false;
+    }
+
     ///////////////
     if (execType != ExecType::SELECT)
     {
-        if (m_fetchLastInsertRowID)
+        if (Query::m_fetchLastInsertRowID)
         {
             m_lastInsertRowID = mysql_stmt_insert_id(m_stmt);
         }
-        m_affectedRecords = mysql_stmt_num_rows(m_stmt);
+        m_affectedRecords = mysql_stmt_affected_rows(m_stmt);
     }
     else
     {
@@ -689,4 +722,14 @@ unsigned long Query_MariaDB::mariaDBfetchVarSize(const size_t &col, const enum_f
     {
         return 0;
     }
+}
+
+bool Query_MariaDB::exec(const ExecType &execType)
+{
+    return Query::exec(execType);
+}
+
+my_ulonglong Query_MariaDB::getLastInsertRowID() const
+{
+    return Query::getLastInsertRowID();
 }

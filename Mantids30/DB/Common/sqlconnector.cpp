@@ -1,5 +1,6 @@
 #include "sqlconnector.h"
 #include "query.h"
+#include "sql_utils.h"
 #include <Mantids30/Core/Memory/a_int64.h>
 #include <boost/algorithm/string/predicate.hpp>
 #include <boost/algorithm/string/replace.hpp>
@@ -10,6 +11,11 @@
 using namespace Mantids30::DB::Common;
 
 SQLConnector::~SQLConnector()
+{
+    finalizeQueries();
+}
+
+void SQLConnector::finalizeQueries()
 {
     std::unique_lock<std::mutex> lock(this->m_querySetMutex);
     // Disable new queries.
@@ -114,7 +120,7 @@ std::shared_ptr<Query> SQLConnector::qSelect(std::string_view preparedQuery, con
 {
     std::shared_ptr<Query> q = createQuery();
 
-    if (q && q->getError() != Query::Query::Result::READY)
+    if (!q || q->getError() != Query::Query::Result::READY)
     {
         return q;
     }
@@ -151,20 +157,11 @@ std::shared_ptr<Query> SQLConnector::qSelectWithFilters(std::string_view prepare
         localQuery.pop_back();
     }
 
-    // Check if WHERE clause exists in the preparedQuery using boost::algorithm
-    if (!boost::algorithm::icontains(localQuery, "WHERE"))
-    {
-        localQuery += " WHERE 1=1";
-    }
-
     // First phase: get the count of records without filters and limits
-    std::string unfilteredTotalCountQuery = "SELECT COUNT(*) FROM (" + localQuery + ") AS subquery";
-    std::string filteredTotalCountQuery = "SELECT COUNT(*) FROM (" + localQuery + ") AS subquery";
-
-    if (!whereFilters.empty())
-    {
-        boost::ireplace_last(filteredTotalCountQuery, "WHERE ", "WHERE (" + whereFilters + ") AND ");
-    }
+    const std::string driver = driverName();
+    const std::string filteredQuery = SQLUtils::addWhereFilter(localQuery, whereFilters, driver == "MARIADB", driver == "PGSQL");
+    std::string unfilteredTotalCountQuery = "SELECT COUNT(*) FROM (" + localQuery + "\n) AS subquery";
+    std::string filteredTotalCountQuery = "SELECT COUNT(*) FROM (" + filteredQuery + "\n) AS subquery";
 
     Mantids30::Core::Memory::Abstract::INT64 unfilteredTotalCount, filteredTotalCount;
     {
@@ -197,11 +194,7 @@ std::shared_ptr<Query> SQLConnector::qSelectWithFilters(std::string_view prepare
     }
 
     // Second phase: build the full query with filters and limits
-    std::string fullQuery = localQuery;
-    if (!whereFilters.empty())
-    {
-        boost::ireplace_last(fullQuery, "WHERE ", "WHERE (" + whereFilters + ") AND ");
-    }
+    std::string fullQuery = filteredQuery;
 
     if (!orderby.empty())
     {
@@ -233,7 +226,7 @@ std::shared_ptr<Query> SQLConnector::qExecute(std::string_view preparedQuery, co
 {
     std::shared_ptr<Query> q = createQuery();
 
-    if (q && q->getError() != Query::Query::Result::READY)
+    if (!q || q->getError() != Query::Query::Result::READY)
     {
         return q;
     }

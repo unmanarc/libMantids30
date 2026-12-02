@@ -8,6 +8,7 @@ using namespace Mantids30::DB::SQLite3;
 
 SQLConnector_SQLite3::~SQLConnector_SQLite3()
 {
+    finalizeQueries();
     if (m_ppDb)
     {
         sqlite3_close(m_ppDb);
@@ -135,12 +136,13 @@ bool SQLConnector_SQLite3::connect0()
 
 bool SQLConnector_SQLite3::attach0(const std::string &dbFilePath, const std::string &schemeName)
 {
-    std::string attachQuery = "ATTACH DATABASE '" + dbFilePath + "' AS " + schemeName + ";";
-    return qExecuteEx(attachQuery);
+    // SQLite accepts parameters for both the file name and the attached schema.
+    return qExecuteEx("ATTACH DATABASE :path AS :schema;",
+                      {{":path", std::make_shared<Mantids30::Core::Memory::Abstract::STRING>(dbFilePath)},
+                       {":schema", std::make_shared<Mantids30::Core::Memory::Abstract::STRING>(schemeName)}});
 }
 
 bool SQLConnector_SQLite3::detach0(const std::string &schemeName)
 {
-    std::string detachQuery = "DETACH DATABASE " + schemeName + ";";
-    return qExecuteEx(detachQuery);
+    return qExecuteEx("DETACH DATABASE :schema;", {{":schema", std::make_shared<Mantids30::Core::Memory::Abstract::STRING>(schemeName)}});
 }

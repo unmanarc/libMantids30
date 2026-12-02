@@ -17,18 +17,21 @@ bool Transaction::finalize(bool success)
 
     if (success)
     {
-        return m_sqlConnector.commitTransaction();
+        const bool committed = m_sqlConnector.commitTransaction();
+        // Failed commits may leave the transaction open; retain destructor rollback.
+        m_transactionActive = !committed;
+        return committed;
     }
     else
     {
-        m_sqlConnector.rollbackTransaction();
+        m_transactionActive = !m_sqlConnector.rollbackTransaction();
         return false;
     }
 }
 
 Transaction::~Transaction()
 {
-    if (m_transactionActive && !m_finalized)
+    if (m_transactionActive)
     {
         m_sqlConnector.rollbackTransaction();
     }

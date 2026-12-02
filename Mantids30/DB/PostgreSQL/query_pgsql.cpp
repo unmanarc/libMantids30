@@ -14,6 +14,7 @@ Query_PostgreSQL::Query_PostgreSQL()
     m_results = nullptr;
     m_paramCount = 0;
     m_currentRow = 0;
+    m_execStatus = PGRES_EMPTY_QUERY;
 
     m_paramValues = nullptr;
     m_paramLengths = nullptr;
@@ -36,7 +37,10 @@ Query_PostgreSQL::~Query_PostgreSQL()
     free(m_paramFormats);
 }
 
-// TODO: lastSQLError
+bool Query_PostgreSQL::exec(const ExecType &execType)
+{
+    return Query::exec(execType);
+}
 
 bool Query_PostgreSQL::step0()
 {
@@ -57,11 +61,16 @@ bool Query_PostgreSQL::step0()
         return false;
     }
 
+    // Null information is available even when callers do not bind output variables.
+    for (int column = 0; column < PQnfields(m_results); column++)
+    {
+        m_fieldIsNull.push_back(PQgetisnull(m_results, i, column));
+    }
+
     int columnpos = 0;
     for (Mantids30::Core::Memory::Abstract::Var *outputVar : m_resultVars)
     {
         bool isNull = PQgetisnull(m_results, i, columnpos);
-        m_fieldIsNull.push_back(isNull);
 
         if (isNull)
         {
@@ -103,12 +112,21 @@ bool Query_PostgreSQL::step0()
                 break;
             case Mantids30::Core::Memory::Abstract::Var::Type::BIN:
             {
+                // libpq returns bytea as escaped text when resultFormat is zero.
+                size_t length = 0;
+                unsigned char *data = PQunescapeBytea(reinterpret_cast<const unsigned char *>(PQgetvalue(m_results, i, columnpos)), &length);
+                if (!data)
+                {
+                    m_lastSQLError = "Unable to decode binary result";
+                    setError(Result::RESULTS_FAILED);
+                    return false;
+                }
                 Mantids30::Core::Memory::Abstract::BINARY::ByteArray binContainer;
-                binContainer.ptr = PQgetvalue(m_results, i, columnpos);
-                // TODO: should bytes need to be 64-bit for blob64?
-                binContainer.dataSize = PQgetlength(m_results, i, columnpos);
+                binContainer.ptr = reinterpret_cast<char *>(data);
+                binContainer.dataSize = length;
                 ABSTRACT_PTR_AS(BINARY, outputVar)->setValue(&binContainer);
-                binContainer.ptr = nullptr; // don't destroy the data.
+                binContainer.ptr = nullptr;
+                PQfreemem(data);
             }
             break;
             case Mantids30::Core::Memory::Abstract::Var::Type::VARCHAR:
@@ -165,7 +183,7 @@ bool Query_PostgreSQL::step0()
 
     m_currentRow++;
 
-    return false;
+    return true;
 }
 
 void Query_PostgreSQL::psqlSetDatabaseConnector(PGconn *conn)
@@ -188,8 +206,8 @@ bool Query_PostgreSQL::postBindInputVars()
         keysIn.push_back(i.first);
     }
 
-    // Replace the named keys for $0, $1, etc...:
-    while (replaceFirstKey(m_query, keysIn, m_keysByPos, std::string("$") + std::to_string(m_paramCount)))
+    // PostgreSQL parameter positions start at one.
+    while (replaceFirstKey(m_query, keysIn, m_keysByPos, std::string("$") + std::to_string(m_paramCount + 1)))
     {
         m_paramCount++;
     }
@@ -276,9 +294,10 @@ bool Query_PostgreSQL::postBindInputVars()
         break;
         case Mantids30::Core::Memory::Abstract::Var::Type::BIN:
         {
-            const Mantids30::Core::Memory::Abstract::BINARY::ByteArray *i = ABSTRACT_SPTR_AS(BINARY, m_inputVars[key])->getValue();
-            m_paramValues[pos] = i->ptr;
-            m_paramLengths[pos] = i->dataSize;
+            Mantids30::Core::Memory::Abstract::BINARY::ByteArray *i = ABSTRACT_SPTR_AS(BINARY, m_inputVars[key])->getValue();
+            std::unique_lock<std::shared_mutex> lock(i->mutex, std::adopt_lock);
+            // Retain a snapshot and release the binary value's lock after binding.
+            str = createDestroyableStringForInput(i->dataSize ? std::string(i->ptr, i->dataSize) : std::string());
             m_paramFormats[pos] = 1;
         }
         break;
@@ -292,7 +311,7 @@ bool Query_PostgreSQL::postBindInputVars()
         {
             void *ptr = ABSTRACT_SPTR_AS(PTR, m_inputVars[key])->getValue();
             // Threat PTR as char * (be careful, we should receive strlen compatible string, without null termination will result in an undefined behaviour)
-            m_paramLengths[pos] = strnlen(static_cast<char *>(ptr), (0xFFFFFFFF / 2) - 1);
+            m_paramLengths[pos] = ptr ? strnlen(static_cast<char *>(ptr), (0xFFFFFFFF / 2) - 1) : 0;
             m_paramValues[pos] = static_cast<char *>(ptr);
         }
         break;
@@ -344,42 +363,27 @@ bool Query_PostgreSQL::exec0(const ExecType &execType, bool recursion)
         return false;
     }
 
-    // Prepare the query:
-    m_results = PQexecPrepared(m_databaseConnectionHandler, m_query.c_str(), m_paramCount, m_paramValues, m_paramLengths, m_paramFormats, 0);
+    // Execute SQL with parameters; PQexecPrepared expects the name of an existing statement.
+    m_results = PQexecParams(m_databaseConnectionHandler, m_query.c_str(), m_paramCount, nullptr, m_paramValues, m_paramLengths, m_paramFormats, 0);
 
     // Maybe is not connected or something failed very hard here.
+    if (PQstatus(m_databaseConnectionHandler) != CONNECTION_OK && !recursion)
+    {
+        if (m_results)
+        {
+            PQclear(m_results);
+            m_results = nullptr;
+        }
+        if ((static_cast<SQLConnector_PostgreSQL *>(m_pSQLConnector))->reconnect(0xFFFFABCD))
+        {
+            return exec0(execType, true);
+        }
+        m_lastSQLError = "reconnection failed.";
+        return false;
+    }
     if (!m_results)
     {
-        // While not connected...
-        while (PQstatus(m_databaseConnectionHandler) != CONNECTION_OK && !recursion)
-        {
-            // Reconnect...
-            if ((static_cast<SQLConnector_PostgreSQL *>(m_pSQLConnector))->reconnect(0xFFFFABCD))
-            {
-                // If reconnected... execute the query again
-                bool result2 = exec0(execType, true);
-
-                // If there is any result, return the result...
-                if (m_results)
-                {
-                    return result2;
-                }
-                // ...
-                if (result2)
-                {
-                    throw std::runtime_error("how this can be true?.");
-                }
-
-                // If no result (eg. disconnected again), then, keep the loop reconnecting
-            }
-            else
-            {
-                // The connection reached the max limit
-                m_lastSQLError = "reconnection failed.";
-                return false;
-            }
-        }
-        m_lastSQLError = "connection failed.";
+        m_lastSQLError = PQerrorMessage(m_databaseConnectionHandler);
         return false;
     }
 
@@ -390,6 +394,7 @@ bool Query_PostgreSQL::exec0(const ExecType &execType, bool recursion)
 
     if (m_execStatus == PGRES_BAD_RESPONSE || m_execStatus == PGRES_FATAL_ERROR)
     {
+        m_lastSQLError = PQresultErrorMessage(m_results);
         PQclear(m_results);
         m_results = nullptr;
         return false;
@@ -397,6 +402,11 @@ bool Query_PostgreSQL::exec0(const ExecType &execType, bool recursion)
 
     if (execType == ExecType::SELECT)
     {
+        if (m_resultVars.size() > static_cast<size_t>(PQnfields(m_results)))
+        {
+            m_lastSQLError = "More result variables than query columns";
+            return false;
+        }
         m_numRecords = PQntuples(m_results);
         return m_execStatus == PGRES_TUPLES_OK;
     }

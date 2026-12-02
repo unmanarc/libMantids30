@@ -40,7 +40,7 @@ private:
     /// @brief Indicates whether a transaction was successfully started.
     bool m_transactionActive = false;
 
-    /// @brief Indicates whether the transaction has been explicitly finalized (committed or rolled back).
+    /// @brief Indicates whether finalize() has already been requested.
     bool m_finalized = false;
 
 public:
@@ -69,9 +69,8 @@ public:
 
     /// @brief Destructor that automatically rolls back unfinalized transactions.
     ///
-    /// If the transaction is still active and has not been explicitly finalized,
-    /// this destructor performs an automatic rollback to ensure the database is
-    /// left in a consistent state.
+    /// If the transaction is still active, including after a failed commit or
+    /// rollback, this destructor attempts an automatic rollback.
     ~Transaction();
 
     /// @brief Checks whether the transaction was successfully started and is still active.

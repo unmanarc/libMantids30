@@ -15,6 +15,7 @@ SQLConnector_MariaDB::SQLConnector_MariaDB()
 
 SQLConnector_MariaDB::~SQLConnector_MariaDB()
 {
+    finalizeQueries();
     if (m_databaseConnectionHandler)
     {
         mysql_close(m_databaseConnectionHandler);
@@ -33,7 +34,7 @@ bool SQLConnector_MariaDB::isOpen()
     {
         return i->step();
     }
-    return true;
+    return false;
 }
 
 void SQLConnector_MariaDB::getDatabaseConnector(Query_MariaDB *query)

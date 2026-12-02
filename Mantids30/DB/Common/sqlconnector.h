@@ -184,6 +184,9 @@ public:
     void setThrowCPPErrorOnUniqueFailure(bool newThrowCPPErrorOnUniqueFailure);
 
 protected:
+    /** @brief Stop accepting queries and wait for active queries before closing the driver connection. */
+    void finalizeQueries();
+
     virtual std::shared_ptr<Query> createQuery0() { return nullptr; };
     virtual bool connect0() { return false; }
     virtual bool attach0(const std::string &dbFilePath, const std::string &schemeName) { return false; }

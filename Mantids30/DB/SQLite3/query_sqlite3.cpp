@@ -57,6 +57,12 @@ bool Query_SQLite3::exec0(const ExecType &execType, bool recursion)
         return false;
     }
 
+    if (!m_stmt || m_resultVars.size() > static_cast<size_t>(sqlite3_column_count(m_stmt)))
+    {
+        m_lastSQLError = m_stmt ? "More result variables than query columns" : "Empty SQL statement";
+        return false;
+    }
+
     // Bind the parameters (in and out)
     for (const auto &inputVar : m_inputVars)
     {
@@ -99,22 +105,23 @@ bool Query_SQLite3::exec0(const ExecType &execType, bool recursion)
             case Mantids30::Core::Memory::Abstract::Var::Type::BIN:
             {
                 Mantids30::Core::Memory::Abstract::BINARY::ByteArray *i = ABSTRACT_SPTR_AS(BINARY, inputVar.second)->getValue();
+                std::unique_lock<std::shared_mutex> lock(i->mutex, std::adopt_lock);
 #if SQLITE_VERSION_NUMBER >= 3008007L
-                sqlite3_bind_blob64(m_stmt, idx, i->ptr, i->dataSize, SQLITE_STATIC);
+                sqlite3_bind_blob64(m_stmt, idx, i->dataSize ? i->ptr : "", i->dataSize, SQLITE_TRANSIENT);
 #else
                 // Only support 2GB data on older sqlite3 versions... (http://www.sqlite.org/releaselog/3_8_7.html) - WARNING: the compatibility should be enforced in source side, not using containers with >2gb capacity...
-                sqlite3_bind_blob(m_stmt, idx, i->ptr, i->dataSize, SQLITE_STATIC);
+                sqlite3_bind_blob(m_stmt, idx, i->dataSize ? i->ptr : "", i->dataSize, SQLITE_TRANSIENT);
 #endif
             }
             break;
             case Mantids30::Core::Memory::Abstract::Var::Type::VARCHAR:
             {
 #if SQLITE_VERSION_NUMBER >= 3008007L
-                sqlite3_bind_text64(m_stmt, idx, ABSTRACT_SPTR_AS(VARCHAR, inputVar.second)->getValue(), ABSTRACT_SPTR_AS(VARCHAR, inputVar.second)->getVarSize(), SQLITE_STATIC, SQLITE_UTF8);
+                sqlite3_bind_text64(m_stmt, idx, ABSTRACT_SPTR_AS(VARCHAR, inputVar.second)->getValue(), strnlen(ABSTRACT_SPTR_AS(VARCHAR, inputVar.second)->getValue(), ABSTRACT_SPTR_AS(VARCHAR, inputVar.second)->getVarSize()), SQLITE_STATIC, SQLITE_UTF8);
 #else
                 // Only support 2GB data on older sqlite3 versions... (http://www.sqlite.org/releaselog/3_8_7.html) - WARNING: the compatibility should be enforced in source side, not using containers with >2gb capacity...
                 // Also the encoding is not defined...
-                sqlite3_bind_text(m_stmt, idx, ABSTRACT_SPTR_AS(VARCHAR, inputVar.second)->getValue(), ABSTRACT_SPTR_AS(VARCHAR, inputVar.second)->getVarSize(), SQLITE_STATIC);
+                sqlite3_bind_text(m_stmt, idx, ABSTRACT_SPTR_AS(VARCHAR, inputVar.second)->getValue(), strnlen(ABSTRACT_SPTR_AS(VARCHAR, inputVar.second)->getValue(), ABSTRACT_SPTR_AS(VARCHAR, inputVar.second)->getVarSize()), SQLITE_STATIC);
 #endif
             }
             break;
@@ -158,7 +165,7 @@ bool Query_SQLite3::exec0(const ExecType &execType, bool recursion)
             {
                 void *ptr = ABSTRACT_SPTR_AS(PTR, inputVar.second)->getValue();
                 // Threat PTR as char * (be careful, we should receive strlen compatible string, without null termination will result in an undefined behaviour)
-                size_t ptrSize = strnlen(static_cast<const char *>(ptr), (0xFFFFFFFF / 2) - 1);
+                size_t ptrSize = ptr ? strnlen(static_cast<const char *>(ptr), (0xFFFFFFFF / 2) - 1) : 0;
                 sqlite3_bind_text(m_stmt, idx, static_cast<const char *>(ptr), ptrSize, SQLITE_STATIC);
             }
             break;
@@ -177,18 +184,12 @@ bool Query_SQLite3::exec0(const ExecType &execType, bool recursion)
     // if insert, only do one step.
     if (execType == ExecType::INSERT)
     {
+        const int totalChangesBefore = sqlite3_total_changes(m_databaseConnectionHandler);
         // execute...
         m_lastSQLReturnValue = sqlite3_step(m_stmt);
 
-        // Get number of changes:
-        m_affectedRecords = sqlite3_changes(m_databaseConnectionHandler);
-
-        if (m_fetchLastInsertRowID)
-        {
-            m_lastInsertRowID = sqlite3_last_insert_rowid(m_databaseConnectionHandler);
-        }
-
-        if (!sqlite3IsDone())
+        // Some commands, including journal_mode pragmas, successfully return a row.
+        if (!sqlite3IsDone() && m_lastSQLReturnValue != SQLITE_ROW)
         {
             m_lastSQLError = sqlite3_errmsg(m_databaseConnectionHandler);
 
@@ -217,6 +218,15 @@ bool Query_SQLite3::exec0(const ExecType &execType, bool recursion)
         }
         else
         {
+            // sqlite3_changes retains the previous DML count for DDL and pragma statements.
+            if (sqlite3_total_changes(m_databaseConnectionHandler) != totalChangesBefore)
+            {
+                m_affectedRecords = sqlite3_changes(m_databaseConnectionHandler);
+            }
+            if (m_fetchLastInsertRowID)
+            {
+                m_lastInsertRowID = sqlite3_last_insert_rowid(m_databaseConnectionHandler);
+            }
             return true;
         }
     }
@@ -231,17 +241,33 @@ bool Query_SQLite3::exec0(const ExecType &execType, bool recursion)
 
 bool Query_SQLite3::step0()
 {
+    // sqlite3_step can restart a completed statement; keep exhaustion terminal.
+    if (!m_stmt || m_lastSQLReturnValue == SQLITE_DONE || (m_lastSQLReturnValue != SQLITE_OK && m_lastSQLReturnValue != SQLITE_ROW))
+    {
+        return false;
+    }
     m_lastSQLReturnValue = sqlite3_step(m_stmt);
+
+    if (m_lastSQLReturnValue != SQLITE_ROW && m_lastSQLReturnValue != SQLITE_DONE)
+    {
+        m_lastSQLError = sqlite3_errmsg(m_databaseConnectionHandler);
+        setError(Result::RESULTS_FAILED);
+        return false;
+    }
 
     if (m_lastSQLReturnValue == SQLITE_ROW)
     {
         m_numRecords++; // Will only be available at the end (full fetch)...
 
+        for (int column = 0; column < sqlite3_column_count(m_stmt); column++)
+        {
+            m_fieldIsNull.push_back(sqlite3_column_type(m_stmt, column) == SQLITE_NULL);
+        }
+
         int columnpos = 0;
         for (Mantids30::Core::Memory::Abstract::Var *outputVar : m_resultVars)
         {
             bool isNull = sqlite3_column_type(m_stmt, columnpos) == SQLITE_NULL;
-            m_fieldIsNull.push_back(isNull);
 
             if (isNull)
             {
@@ -300,7 +326,7 @@ bool Query_SQLite3::step0()
                 break;
                 case Mantids30::Core::Memory::Abstract::Var::Type::STRING:
                 {
-                    ABSTRACT_PTR_AS(STRING, outputVar)->setValue(reinterpret_cast<const char *>(sqlite3_column_text(m_stmt, columnpos)));
+                    ABSTRACT_PTR_AS(STRING, outputVar)->setValue(std::string(reinterpret_cast<const char *>(sqlite3_column_text(m_stmt, columnpos)), sqlite3_column_bytes(m_stmt, columnpos)));
                 }
                 break;
                 case Mantids30::Core::Memory::Abstract::Var::Type::STRINGLIST:

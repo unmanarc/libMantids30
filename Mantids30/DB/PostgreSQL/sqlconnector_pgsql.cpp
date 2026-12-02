@@ -13,6 +13,7 @@ SQLConnector_PostgreSQL::SQLConnector_PostgreSQL()
 
 SQLConnector_PostgreSQL::~SQLConnector_PostgreSQL()
 {
+    finalizeQueries();
     if (m_databaseConnectionHandler)
     {
         PQfinish(m_databaseConnectionHandler);
@@ -30,7 +31,7 @@ bool SQLConnector_PostgreSQL::isOpen()
     {
         return i->step();
     }
-    return true;
+    return false;
 }
 
 void SQLConnector_PostgreSQL::getDatabaseConnector(Query_PostgreSQL *query)
@@ -70,10 +71,9 @@ std::string SQLConnector_PostgreSQL::getEscaped(const std::string &v)
     {
         return "";
     }
-    char cEscaped[(2 * v.size()) + 1];
-    PQescapeStringConn(m_databaseConnectionHandler, cEscaped, v.c_str(), v.size(), &m_psqlEscapeError);
-    cEscaped[(2 * v.size())] = 0;
-    return cEscaped;
+    std::vector<char> buffer((2 * v.size()) + 1);
+    const size_t length = PQescapeStringConn(m_databaseConnectionHandler, buffer.data(), v.c_str(), v.size(), &m_psqlEscapeError);
+    return {buffer.data(), length};
 }
 
 bool SQLConnector_PostgreSQL::connect0()
@@ -107,6 +107,7 @@ bool SQLConnector_PostgreSQL::connect0()
         }
         else
         {
+            m_lastSQLError = PQerrorMessage(m_databaseConnectionHandler);
             PQfinish(m_databaseConnectionHandler);
             m_databaseConnectionHandler = nullptr;
         }
@@ -125,7 +126,7 @@ void SQLConnector_PostgreSQL::fillConnectionArray()
     }
     if (!m_host.empty())
     {
-        m_connectionValues["hostname"] = m_host;
+        m_connectionValues["host"] = m_host;
     }
 
     if (m_port != 5432)
