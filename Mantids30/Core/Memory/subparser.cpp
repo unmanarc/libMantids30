@@ -524,6 +524,10 @@ void SubParser::clear()
 {
     m_unparsedBuffer.clear();
     m_parsedBuffer.clear();
+    // Reuse starts a fresh stream rather than retaining EOF or a previous match.
+    m_streamEnded = false;
+    m_delimiterFound.clear();
+    m_parseStatus = ParseResult::GET_MORE_DATA;
 }
 
 const std::string &SubParser::getSubParserName() const

@@ -4,6 +4,7 @@
 #include <mutex>
 
 #include <ctime>
+#include <limits>
 
 #ifdef _WIN32
 #include <windows.h>
@@ -82,6 +83,11 @@ boost::json::value DATETIME::toJSON()
         return boost::json::value{};
     }
 
+    // Preserve dates before the epoch without changing the JSON type of nonnegative dates.
+    if (m_value < 0)
+    {
+        return static_cast<int64_t>(m_value);
+    }
     return static_cast<uint64_t>(m_value);
 }
 
@@ -106,16 +112,20 @@ std::shared_ptr<Var> DATETIME::protectedCopy()
 
 string DATETIME::getPlainLclTimeStr(time_t v)
 {
-    char sTime[64];
-    sTime[64 - 1] = 0;
-
-    v -= timezone;
+    char sTime[64] = "";
 
     tm tmTime{};
+    // Let the platform apply the offset and daylight-saving rule for this date.
 #ifdef _WIN32
-    gmtime_s(&tmTime, &v);
+    if (localtime_s(&tmTime, &v) != 0)
+    {
+        return "";
+    }
 #else
-    gmtime_r(&v, &tmTime);
+    if (!localtime_r(&v, &tmTime))
+    {
+        return "";
+    }
 #endif
     strftime(sTime, 63, "%Y-%m-%d %H:%M:%S", &tmTime);
 
@@ -152,7 +162,7 @@ time_t DATETIME::fromISOTimeStr(const std::string_view v)
         return 0;
     }
 
-    if (month < 1 || month > 12 || day < 1 || day > 31 || hour < 0 || hour > 23 || minute < 0 || minute > 59 || !std::isfinite(seconds) || seconds < 0 || seconds >= 60)
+    if (year < std::numeric_limits<int>::min() + 1900 || month < 1 || month > 12 || day < 1 || day > 31 || hour < 0 || hour > 23 || minute < 0 || minute > 59 || !std::isfinite(seconds) || seconds < 0 || seconds >= 60)
     {
         return 0;
     }
@@ -173,7 +183,7 @@ time_t DATETIME::fromISOTimeStr(const std::string_view v)
             char sign;
             int h, m, n = 0;
 
-            if (sscanf(s.c_str() + consumed, "%c%2d:%2d%n", &sign, &h, &m, &n) != 3 || (sign != '+' && sign != '-') || h > 23 || m > 59 || consumed + n != s.size())
+            if (sscanf(s.c_str() + consumed, "%c%2d:%2d%n", &sign, &h, &m, &n) != 3 || (sign != '+' && sign != '-') || h < 0 || h > 23 || m < 0 || m > 59 || consumed + n != s.size())
             {
                 return 0;
             }

@@ -11,6 +11,7 @@
 #include "a_ipv4.h"
 #include "a_ipv6.h"
 #include "a_macaddr.h"
+#include "a_ptr.h"
 #include "a_string.h"
 #include "a_stringlist.h"
 #include "a_uint16.h"
@@ -105,6 +106,9 @@ std::shared_ptr<Var> Var::makeAbstract(Var::Type type, const std::string &defVal
         break;
     case Var::Type::VARCHAR:
         v = std::make_shared<VARCHAR>(defValue.size() + 1024);
+        break;
+    case Var::Type::PTR:
+        v = std::make_shared<PTR>();
         break;
     default:
         break;

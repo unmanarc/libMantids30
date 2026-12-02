@@ -7,6 +7,11 @@
 #include <fcntl.h>
 #include <fstream>
 #include <iterator>
+#ifndef _WIN32
+#include <csignal>
+#include <sys/resource.h>
+#include <sys/wait.h>
+#endif
 
 using namespace Mantids30::Core::Memory::Containers;
 using namespace Mantids30::Core::Memory::Streams;
@@ -251,3 +256,87 @@ TEST("files", "filemap_assignment_transfers_ownership_and_closes_previous_mappin
     destination = destination;
     CHECK(destination.getFileOpenSize() == 5);
 }
+
+/** @brief A write-only stream must append even when O_APPEND was not supplied. */
+TEST("files", "streamable_writeonly_file_appends_instead_of_overwriting")
+{
+    TempDirectory directory;
+    const auto path = directory.path / "writeonly.bin";
+    {
+        std::ofstream file(path);
+        file << "original";
+    }
+    {
+        StreamableFile file(-1, -1);
+        CHECK(file.open(path.string().c_str(), O_WRONLY, 0600) >= 0);
+        CHECK(file.writeString("tail"));
+    }
+    CHECK(readFile(path) == "originaltail");
+}
+
+/** @brief Writing with distinct descriptors must preserve the input position. */
+TEST("files", "streamable_file_seeks_only_its_output_descriptor")
+{
+    TempDirectory directory;
+    const auto input = directory.path / "input.bin", output = directory.path / "output.bin";
+    {
+        std::ofstream file(input);
+        file << "input";
+    }
+    {
+        std::ofstream file(output);
+        file << "output";
+    }
+    const int inputFD = ::open(input.string().c_str(), O_RDONLY);
+    CHECK(inputFD >= 0);
+    const int outputFD = ::open(output.string().c_str(), O_WRONLY);
+    StreamableFile file(inputFD, outputFD);
+    CHECK(outputFD >= 0);
+    CHECK(lseek(inputFD, 2, SEEK_SET) == 2);
+    CHECK(file.writeString("tail"));
+    CHECK(lseek(inputFD, 0, SEEK_CUR) == 2);
+    CHECK(readFile(output) == "outputtail");
+}
+
+#ifndef _WIN32
+/** @brief Isolate an actual resize failure and reject a stale view of an unmapped file. */
+TEST("files", "mmap_failed_growth_refreshes_the_memory_view")
+{
+    TempDirectory directory;
+    for (const bool prepend : {false, true})
+    {
+        const auto path = (directory.path / (prepend ? "prepend.bin" : "append.bin")).string();
+        const pid_t child = fork();
+        CHECK(child >= 0);
+        if (child == 0)
+        {
+            B_MMAP buffer;
+            if (!buffer.referenceFile(path) || buffer.append("body") != 4)
+            {
+                _exit(1);
+            }
+            // Limit only the child and ignore its file-size signal to exercise the error return.
+            struct rlimit limit{};
+            if (getrlimit(RLIMIT_FSIZE, &limit) != 0)
+            {
+                _exit(2);
+            }
+            limit.rlim_cur = 4;
+            if (signal(SIGXFSZ, SIG_IGN) == SIG_ERR || setrlimit(RLIMIT_FSIZE, &limit) != 0)
+            {
+                _exit(3);
+            }
+            const auto result = prepend ? buffer.prepend("x") : buffer.append("x");
+            if (result || buffer.size() != 0 || buffer.toString() != "")
+            {
+                _exit(4);
+            }
+            _exit(0);
+        }
+        int status = 0;
+        CHECK(waitpid(child, &status, 0) == child);
+        CHECK(WIFEXITED(status) && WEXITSTATUS(status) == 0);
+        CHECK(readFile(path) == "body");
+    }
+}
+#endif

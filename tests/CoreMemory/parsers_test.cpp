@@ -11,6 +11,7 @@ namespace MemoryTests::Parsers
 class Probe : public SubParser
 {
 public:
+    using SubParser::clear;
     explicit Probe(ParseStrategy strategy, size_t limit = 1024, const std::string &delimiter = "\r\n")
     {
         setParseStrategy(strategy);
@@ -290,4 +291,24 @@ TEST("parsers", "empty_delimiter_configuration_fails_without_zero_progress")
         CHECK(!parser.writeIntoSubParser("abc", 3));
         CHECK(parser.pieces.empty());
     }
+}
+
+/** @brief Clearing a parser must remove EOF, the last match and the previous result. */
+TEST("parsers", "clear_resets_stream_state_before_reuse")
+{
+    Probe parser(SubParser::ParseStrategy::MULTIDELIMITER);
+    parser.delimiters({"!"});
+    CHECK(parser.writeIntoSubParser("old!", 4) == 4);
+    CHECK(parser.getFoundDelimiter() == "!");
+    CHECK(parser.writeIntoSubParser(nullptr, 0) == 0);
+    CHECK(parser.isStreamEnded());
+    parser.clear();
+    CHECK(!parser.isStreamEnded());
+    CHECK(parser.getFoundDelimiter().empty());
+    CHECK(parser.getParseStatus() == SubParser::ParseResult::GET_MORE_DATA);
+    const auto previousPieces = parser.pieces.size();
+    CHECK(parser.writeIntoSubParser("new", 3) == 3);
+    CHECK(parser.pieces.size() == previousPieces);
+    CHECK(parser.writeIntoSubParser("!tail", 5) == 1);
+    CHECK(parser.pieces.back() == "new");
 }

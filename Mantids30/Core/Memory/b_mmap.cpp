@@ -66,13 +66,13 @@ std::optional<size_t> B_MMAP::findChar(const int &c, const size_t &offset, size_
 
 std::optional<size_t> B_MMAP::truncate2(const size_t &bytes)
 {
-    // A rejected resize must preserve the current mapping and its readable contents.
-    if (!fileReference.mmapTruncate(bytes))
+    const bool truncated = fileReference.mmapTruncate(bytes);
+    // A failed file operation may close the mapping; never retain its old memory view.
+    reMapMemoryContainer();
+    if (!truncated)
     {
         return std::nullopt;
     }
-    // Refresh the memory view because resizing can move the mapping.
-    reMapMemoryContainer();
     return size();
 }
 
@@ -94,13 +94,7 @@ std::optional<size_t> B_MMAP::append2(const void *buf, const size_t &len, bool p
         addedBytes = fileReference.mmapAppend(buf, len);
     }
 
-    if (addedBytes == std::nullopt)
-    {
-        //clear(); // :(
-        // Failed.
-        return addedBytes;
-    }
-
+    // Refresh on failure too because FileMap can close an unsuccessfully resized file.
     reMapMemoryContainer();
 
     return addedBytes;
@@ -115,12 +109,12 @@ std::optional<size_t> B_MMAP::displace2(const size_t &roBytesToDisplace)
         return std::nullopt;
     }
 
-    if (!fileReference.mmapDisplace(bytesToDisplace))
+    const bool displaced = fileReference.mmapDisplace(bytesToDisplace);
+    reMapMemoryContainer();
+    if (!displaced)
     {
         return std::nullopt;
     }
-
-    reMapMemoryContainer();
 
     return bytesToDisplace;
 }

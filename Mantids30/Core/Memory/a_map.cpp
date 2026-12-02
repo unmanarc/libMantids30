@@ -25,7 +25,8 @@ void VariableMap::setVariableFromString(const std::string &variableName, Var::Ty
 
 void VariableMap::insertOrUpdateVariable(const std::string &variableName, const std::shared_ptr<Var> &var)
 {
-    std::shared_lock<std::shared_mutex> lock(m_mutex);
+    // Replacement modifies both maps and must exclude readers and other writers.
+    std::unique_lock<std::shared_mutex> lock(m_mutex);
 
     removeVariable(variableName, false);
     m_variables[variableName] = var;

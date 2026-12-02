@@ -90,8 +90,9 @@ bool VARCHAR::setValue(const char *value)
 
     if (szVar > 0)
     {
+        // The source may point into this value; copy before replacing its terminator.
+        memmove(this->m_value, value, szVar);
         this->m_value[szVar] = 0;
-        memcpy(this->m_value, value, szVar);
     }
     else
     {

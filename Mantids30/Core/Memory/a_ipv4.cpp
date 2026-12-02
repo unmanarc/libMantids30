@@ -25,6 +25,13 @@ IPV4::IPV4(const uint32_t &value, const uint8_t &cidrMask)
     setValue(x, cidrMask);
 }
 
+/** @brief Initialize an IPv4 value from the declared native-address constructor. */
+IPV4::IPV4(const in_addr &value, const uint8_t &cidrMask)
+{
+    setVarType(Type::IPV4);
+    setValue(value, cidrMask);
+}
+
 IPV4::IPV4(const std::string &value)
 {
     setVarType(Type::IPV4);
@@ -129,7 +136,8 @@ bool IPV4::_matchRange(const in_addr &haystack, uint8_t cidr, const in_addr &nee
         return false;
     }
 
-    uint32_t baseNetmask = htonl(u64pow(2, baseNetmaskCIDR) - 1);
+    // CIDR prefixes select the most significant bits, including partial octets.
+    uint32_t baseNetmask = baseNetmaskCIDR == 0 ? 0 : UINT32_MAX << (32 - baseNetmaskCIDR);
 
     uint32_t cmp01 = (htonl(haystack.s_addr)) & baseNetmask;
     uint32_t cmp02 = (htonl(needle.s_addr)) & baseNetmask;
@@ -287,7 +295,8 @@ in_addr IPV4::_fromCIDRMask(const uint8_t &value, bool *ok)
     if (value <= 32)
     {
         in_addr baseNetmask{};
-        baseNetmask.s_addr = (u64pow(2, value) - 1);
+        // Store the prefix mask in network byte order on every platform.
+        baseNetmask.s_addr = htonl(value == 0 ? 0 : UINT32_MAX << (32 - value));
         return baseNetmask;
     }
     return _fromString("0.0.0.0");
@@ -320,7 +329,7 @@ in_addr IPV4::_fromString(std::string_view value, bool *ok)
 
     bool r = false;
 
-    if (value.size() <= INET_ADDRSTRLEN - 1)
+    if (value.size() <= INET_ADDRSTRLEN - 1 && value.find('\0') == std::string_view::npos)
     {
         char buffer[INET_ADDRSTRLEN];
 

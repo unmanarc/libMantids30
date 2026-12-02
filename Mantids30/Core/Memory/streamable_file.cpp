@@ -78,7 +78,7 @@ std::optional<size_t> StreamableFile::writeImpl(const void *buf, const size_t &c
     ssize_t x = 0;
 
     // Always stick to the EOF
-    lseek(rd_fd, 0, SEEK_END);
+    lseek(wr_fd, 0, SEEK_END);
 
     x = ::write(wr_fd, buf, count);
     writeStatus += x;
@@ -99,7 +99,8 @@ void StreamableFile::closeAll()
     {
         close(rd_fd);
     }
-    if (wr_fd != STDOUT_FILENO && wr_fd != STDERR_FILENO && wr_fd > 0)
+    // A read/write file can use the same descriptor for both directions.
+    if (wr_fd != rd_fd && wr_fd != STDOUT_FILENO && wr_fd != STDERR_FILENO && wr_fd > 0)
     {
         close(wr_fd);
     }

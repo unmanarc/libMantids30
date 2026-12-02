@@ -2,6 +2,9 @@
 #include <Mantids30/Core/Memory/a_allvars.h>
 #include <Mantids30/Core/Memory/vars.h>
 #include <cmath>
+#include <chrono>
+#include <future>
+#include <cstdlib>
 #include <map>
 
 using namespace Mantids30::Core::Memory::Abstract;
@@ -434,3 +437,200 @@ TEST("variables", "stringlist_malformed_csv_rejected_and_json_binary_preserved")
     CHECK(copy.fromJSON(variable.toJSON()));
     CHECK(copy.getValue() == data);
 }
+
+/** @brief Cover every CIDR prefix and both sides of partial-octet network boundaries. */
+TEST("variables", "ipv4_all_prefix_masks_and_partial_octet_ranges")
+{
+    for (uint8_t prefix = 0; prefix <= 32; ++prefix)
+    {
+        bool ok = false;
+        const in_addr mask = IPV4::_fromCIDRMask(prefix, &ok);
+        CHECK(ok);
+        CHECK(IPV4::_toCIDRMask(mask) == prefix);
+    }
+    CHECK(IPV4::_toString(IPV4::_fromCIDRMask(1)) == "128.0.0.0");
+    CHECK(IPV4::_toString(IPV4::_fromCIDRMask(25)) == "255.255.255.128");
+    CHECK(IPV4::_matchRange("192.0.2.128/25", "192.0.2.255"));
+    CHECK(!IPV4::_matchRange("192.0.2.128/25", "192.0.2.127"));
+    CHECK(IPV4::_matchRange("10.128.0.0/9", "10.255.255.255"));
+    CHECK(!IPV4::_matchRange("10.128.0.0/9", "10.127.255.255"));
+    CHECK(IPV4::_matchRange("0.0.0.0/0", "255.255.255.255"));
+    CHECK(IPV4::_matchRange("192.0.2.1/32", "192.0.2.1"));
+    CHECK(!IPV4::_matchRange("192.0.2.1/32", "192.0.2.0"));
+    bool ok = true;
+    IPV4::_fromCIDRMask(33, &ok);
+    CHECK(!ok);
+}
+
+/** @brief Link and exercise the native-address constructor already declared in the public API. */
+TEST("variables", "ipv4_native_address_constructor_keeps_address_and_prefix")
+{
+    const in_addr address = IPV4::_fromString("198.51.100.129");
+    IPV4 value(address, 25);
+    CHECK(value.toString() == "198.51.100.129/25");
+    CHECK(value.matchRange("198.51.100.255"));
+    CHECK(!value.matchRange("198.51.100.127"));
+    IPV4 host(address);
+    CHECK(host.toString() == "198.51.100.129");
+}
+
+/** @brief Ensure bounded address parsers consume bytes after an embedded terminator too. */
+TEST("variables", "network_addresses_reject_embedded_null_suffixes")
+{
+    IPV4 ipv4;
+    IPV6 ipv6;
+    CHECK(!ipv4.fromString(std::string("1.2.3.4\0x", 9)));
+    CHECK(!ipv4.fromString(std::string("1.2.3.4\0x/24", 12)));
+    CHECK(!ipv6.fromString(std::string("::1\0x", 5)));
+    CHECK(ipv4.fromString("1.2.3.4/24"));
+    CHECK(ipv6.fromString("::1"));
+}
+
+/** @brief Verify pointer values are available through the existing polymorphic factory. */
+TEST("variables", "pointer_factory_creates_and_copies_pointer_values")
+{
+    auto pointer = Var::makeAbstract(Var::Type::PTR, "0x1234");
+    CHECK(pointer);
+    CHECK(pointer->getVarType() == Var::Type::PTR);
+    CHECK(std::dynamic_pointer_cast<PTR>(pointer)->getValue() == reinterpret_cast<void *>(uintptr_t(0x1234)));
+    CHECK(pointer->copy()->toString() == pointer->toString());
+}
+
+namespace MemoryTests::Variables
+{
+/** @brief Hold a map read operation open until the test releases its shared lock. */
+class BlockingString : public Var
+{
+public:
+    std::promise<void> entered;
+    std::shared_future<void> release;
+
+    /** @brief Signal that the map reader holds its lock, then await permission to return. */
+    std::string toString() override
+    {
+        entered.set_value();
+        release.wait();
+        return "held";
+    }
+};
+}
+
+/** @brief Require variable updates to wait for an active reader before changing either map. */
+TEST("variables", "variable_map_writer_waits_for_active_reader")
+{
+    VariableMap map;
+    auto value = std::make_shared<MemoryTests::Variables::BlockingString>();
+    std::promise<void> release;
+    value->release = release.get_future().share();
+    auto entered = value->entered.get_future();
+    map.insertOrUpdateVariable("reader", value);
+    auto reader = std::async(std::launch::async, [&map] { return map.getVariableAsString("reader"); });
+    entered.wait();
+    std::promise<void> started;
+    auto writer = std::async(std::launch::async, [&map, &started]
+    {
+        started.set_value();
+        map.insertOrUpdateVariable("writer", std::make_shared<STRING>("updated"));
+    });
+    started.get_future().wait();
+    const auto status = writer.wait_for(std::chrono::milliseconds(100));
+    // Release and join before checking so a failed assertion cannot strand either worker.
+    release.set_value();
+    const auto readValue = reader.get();
+    writer.get();
+    CHECK(status == std::future_status::timeout);
+    CHECK(readValue == "held");
+    CHECK(map.getVariableAsString("writer") == "updated");
+}
+
+/** @brief Copying a suffix of a VARCHAR's own buffer must preserve every source byte. */
+TEST("variables", "varchar_set_value_supports_overlapping_source")
+{
+    VARCHAR value(8);
+    CHECK(value.setValue("abcdef"));
+    CHECK(value.setValue(value.getValue() + 2));
+    CHECK(value.toString() == "cdef");
+    CHECK(value.getFillSize() == 4);
+    CHECK(value.setValue(value.getValue()));
+    CHECK(value.toString() == "cdef");
+    CHECK(value.setValue(value.getValue() + 4));
+    CHECK(value.toString().empty());
+    CHECK(value.getFillSize() == 0);
+}
+
+/** @brief Negative timestamps must survive JSON without wrapping to a large unsigned value. */
+TEST("variables", "datetime_json_roundtrip_before_the_epoch")
+{
+    DATETIME value(time_t(-3600)), decoded;
+    CHECK(value.toJSON().is_int64());
+    CHECK(value.toJSON().as_int64() == -3600);
+    CHECK(decoded.fromJSON(value.toJSON()));
+    CHECK(decoded.getValue() == value.getValue());
+    DATETIME positive(time_t(3600));
+    CHECK(positive.toJSON().is_uint64());
+}
+
+/** @brief Reject nested offset signs while retaining valid positive and negative offsets. */
+TEST("variables", "datetime_rejects_negative_offset_components")
+{
+    for (const std::string input : {"2020-01-02T03:04:05+-1:00", "2020-01-02T03:04:05+00:-1",
+                                    "2020-01-02T03:04:05--1:00", "2020-01-02T03:04:05-00:-1",
+                                    "-2147483648-01-01T00:00:00Z"})
+    {
+        DATETIME value;
+        value.fromString(input);
+        CHECK(value.getValue() == 0);
+    }
+    DATETIME positive, negative;
+    CHECK(positive.fromString("2020-01-02T03:04:05+01:30"));
+    CHECK(negative.fromString("2020-01-02T03:04:05-01:30"));
+    CHECK(negative.getValue() - positive.getValue() == 3 * 3600);
+}
+
+#ifndef _WIN32
+namespace MemoryTests::Variables
+{
+/** @brief Restore the process timezone even if a local-time assertion fails. */
+class ScopedTimeZone
+{
+public:
+    /** @brief Select deterministic POSIX rules without depending on installed timezone data. */
+    ScopedTimeZone()
+    {
+        const char *current = std::getenv("TZ");
+        if (current)
+        {
+            previous = current;
+        }
+        CHECK(setenv("TZ", "EST5EDT,M3.2.0/2,M11.1.0/2", 1) == 0);
+        tzset();
+    }
+    /** @brief Return the environment and C time functions to their prior configuration. */
+    ~ScopedTimeZone()
+    {
+        if (previous)
+        {
+            setenv("TZ", previous->c_str(), 1);
+        }
+        else
+        {
+            unsetenv("TZ");
+        }
+        tzset();
+    }
+private:
+    std::optional<std::string> previous;
+};
+}
+
+/** @brief Local date formatting must apply daylight saving for the timestamp being formatted. */
+TEST("variables", "datetime_local_format_applies_daylight_saving")
+{
+    MemoryTests::Variables::ScopedTimeZone zone;
+    DATETIME winter, summer;
+    CHECK(winter.fromString("2020-01-15T12:00:00Z"));
+    CHECK(summer.fromString("2020-07-15T12:00:00Z"));
+    CHECK(winter.toStringLcl() == "2020-01-15 07:00:00");
+    CHECK(summer.toStringLcl() == "2020-07-15 08:00:00");
+}
+#endif

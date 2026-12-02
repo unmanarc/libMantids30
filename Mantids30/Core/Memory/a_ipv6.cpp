@@ -75,7 +75,7 @@ in6_addr IPV6::_fromString(std::string_view value, bool* ok)
 
     bool r = false;
 
-    if (value.size() <= INET6_ADDRSTRLEN - 1)
+    if (value.size() <= INET6_ADDRSTRLEN - 1 && value.find('\0') == std::string_view::npos)
     {
         char buffer[INET6_ADDRSTRLEN];
 

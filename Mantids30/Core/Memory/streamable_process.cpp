@@ -2,8 +2,6 @@
 #include <optional>
 
 #ifndef _WIN32
-#include <cstring>
-
 Mantids30::Core::Memory::Streams::StreamableProcess::StreamableProcess(Mantids30::Core::Helpers::AppSpawn *spawner)
 {
     this->m_spawner = spawner;
@@ -26,46 +24,36 @@ bool Mantids30::Core::Memory::Streams::StreamableProcess::streamTo(StreamableObj
             break;
         }
 
-        char buf[4096];
-        memset(buf, 0, sizeof(buf));
-        ssize_t rsize = -1;
-
-        if (rsp.find(STDOUT_FILENO) != rsp.end())
+        // Forward each ready pipe before reading another one into the same buffer.
+        for (const int fd : rsp)
         {
-            rsize = m_spawner->read(STDOUT_FILENO, buf, sizeof(buf) - 1);
-        }
-
-        if (rsp.find(STDERR_FILENO) != rsp.end())
-        {
-            rsize = m_spawner->read(STDERR_FILENO, buf, sizeof(buf) - 1);
-        }
-
-        // TODO: if multiple streams are going in, and you close one, the other one should keep transmitting...
-        switch (rsize)
-        {
-        case -1:
-            // The process failed... output is not reliable...
-            return false;
-        case 0:
-            break;
-        default:
-            if (!out->writeFullStream(buf, rsize))
+            char buf[4096];
+            const ssize_t rsize = m_spawner->read(fd, buf, sizeof(buf));
+            if (rsize < 0)
             {
                 return false;
             }
-            break;
-        }
+            // EOF closes only this pipe; the other captured stream may still have data.
+            if (rsize == 0)
+            {
+                continue;
+            }
+            if (!out->writeFullStream(buf, static_cast<size_t>(rsize)))
+            {
+                return false;
+            }
 
-        if (out->writeStatus.finished)
-        {
-            // Protocol finished. Stop writting into.
-            return true;
-        }
+            if (out->writeStatus.finished)
+            {
+                // Protocol finished. Stop writting into.
+                return true;
+            }
 
-        if (!out->writeStatus.succeed)
-        {
-            // Transmission error, stop doing anything... (TODO: close the program?)
-            return false;
+            if (!out->writeStatus.succeed)
+            {
+                // Transmission error, stop doing anything... (TODO: close the program?)
+                return false;
+            }
         }
     }
 

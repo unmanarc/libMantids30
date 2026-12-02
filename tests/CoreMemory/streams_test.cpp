@@ -3,9 +3,48 @@
 #include <Mantids30/Core/Memory/streamable_null.h>
 #include <Mantids30/Core/Memory/streamable_string.h>
 #include <Mantids30/Core/Memory/streamable_transformer.h>
+#ifndef _WIN32
+#include <Mantids30/Core/Memory/streamable_process.h>
+#endif
 
 using namespace Mantids30::Core::Memory::Streams;
 using namespace MemoryTests;
+
+#ifndef _WIN32
+/** @brief Both ready process pipes must reach the destination with binary bytes intact. */
+TEST("streams", "process_forwards_simultaneously_ready_stdout_and_stderr")
+{
+    auto spawner = std::make_unique<Mantids30::Core::Helpers::AppSpawn>();
+    CHECK(spawner->setExec("/bin/sh"));
+    spawner->addArgument("-c");
+    spawner->addArgument("printf 'out\\000A'; printf 'err\\000B' >&2");
+    CHECK(spawner->spawnProcess(true, true, false));
+    // The tiny outputs fit in both pipes; waiting here makes both descriptors ready deterministically.
+    spawner->waitUntilProcessEnds();
+    StreamableProcess process(spawner.release());
+    StreamableString destination;
+    CHECK(process.streamTo(&destination));
+    CHECK(destination.getValue() == std::string("out\0Aerr\0B", 10));
+}
+
+/** @brief EOF on one captured pipe must not discard the remaining pipe's larger payload. */
+TEST("streams", "process_drains_stderr_after_stdout_closes")
+{
+    auto spawner = std::make_unique<Mantids30::Core::Helpers::AppSpawn>();
+    CHECK(spawner->setExec("/bin/sh"));
+    spawner->addArgument("-c");
+    const std::string output(12000, 'o'), errors(14000, 'e');
+    spawner->addArgument("printf '%s' '" + output + "'; exec 1>&-; printf '%s' '" + errors + "' >&2");
+    CHECK(spawner->spawnProcess(true, true, false));
+    StreamableProcess process(spawner.release());
+    StreamableString destination;
+    CHECK(process.streamTo(&destination));
+    const auto &data = destination.getValue();
+    CHECK(data.size() == output.size() + errors.size());
+    CHECK(std::count(data.begin(), data.end(), 'o') == static_cast<std::ptrdiff_t>(output.size()));
+    CHECK(std::count(data.begin(), data.end(), 'e') == static_cast<std::ptrdiff_t>(errors.size()));
+}
+#endif
 
 namespace MemoryTests::Streams
 {
