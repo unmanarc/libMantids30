@@ -87,3 +87,16 @@ original explicit port lookup is retained, with an additional IPv6 branch.
 OpenSSL errors queued before an operation are collected in the TLS error list
 instead of silently discarded. TLS shutdown retains a second nonblocking step
 for peer confirmation and the uninitialized-handle status (`-4`).
+
+Additional Network regressions are built with `network_regression_test` and run
+alongside the socket suite with `ctest --test-dir <build-dir> -L network
+--output-on-failure`. They cover default bridge buffers, incoming chunks larger
+than outgoing chunks, bridge shutdown and custom processor ownership, segmented
+AES transfers and invalid block sizes, chain endpoint validation and worker
+lifetimes, and string lengths that exceed their wire prefix.
+
+Interface tests substitute unprivileged control sockets and model TAP creation
+and flag/MTU writes. They check descriptor cleanup, default TAP naming, failed
+configuration, flag preservation after MTU changes, and retrying failed flag
+writes without modifying host interfaces. These tests do not require a TAP
+device or administrator privileges; real interface mutations are not exercised.

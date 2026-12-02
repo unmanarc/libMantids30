@@ -253,10 +253,10 @@ void Bridge::setAutoDeleteSocketsOnExit(bool value)
     autoDeleteSocketsOnExit = value;
 }
 */
-// TODO: deleteOnExit
 void Bridge::setCustomPipeProcessor(Bridge_Thread *value, bool deleteOnExit)
 {
     m_bridgeThreadPrc = value;
+    m_autoDeleteCustomPipeOnClose = deleteOnExit;
 }
 
 Bridge::TransmissionMode Bridge::getTransmissionMode() const

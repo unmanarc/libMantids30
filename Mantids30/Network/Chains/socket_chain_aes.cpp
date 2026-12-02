@@ -2,6 +2,7 @@
 #include <openssl/conf.h>
 #include <openssl/err.h>
 #include <random>
+#include <climits>
 
 #ifdef _WIN32
 //#pragma comment(lib, "crypt32.lib")
@@ -53,7 +54,7 @@ ssize_t Socket_Chain_AES::partialRead(void *data, const size_t &datalen)
         regenIV(&m_readParams);
         if (!appendNewAESBlock(&m_readParams, m_readParams.handshake.phase2Key, m_readParams.currentIV))
         {
-            return false;
+            return -1;
         }
     }
     // Decrypt the data...
@@ -68,6 +69,11 @@ ssize_t Socket_Chain_AES::partialWrite(const void *data, const size_t &datalen)
         return Socket_Stream::partialWrite(data, datalen);
     }
 
+    if (datalen == 0)
+    {
+        return 0;
+    }
+
     // Copy the data...
     char *edata = new char[datalen];
     memcpy(edata, data, datalen);
@@ -79,7 +85,7 @@ ssize_t Socket_Chain_AES::partialWrite(const void *data, const size_t &datalen)
         if (!appendNewAESBlock(&m_writeParams, m_writeParams.handshake.phase2Key, m_writeParams.currentIV))
         {
             delete[] edata;
-            return false;
+            return -1;
         }
     }
 
@@ -102,7 +108,12 @@ ssize_t Socket_Chain_AES::partialWrite(const void *data, const size_t &datalen)
 
 bool Socket_Chain_AES::postAcceptSubInitialization()
 {
-    char *p1, *p2;
+    // The initial generated block must hold the complete handshake header.
+    if (m_aesRegenBlockSize < sizeof(HandShakeHeader) || m_aesRegenBlockSize > static_cast<size_t>(INT_MAX))
+    {
+        return false;
+    }
+    uint64_t seeds[2];
 
     ///////////////////////////////////////////////
     // Transmition:
@@ -136,10 +147,10 @@ bool Socket_Chain_AES::postAcceptSubInitialization()
     m_writeParams.cleanAESBlock();
 
     // Fill the initial Write IV values on MT engine.
-    p1 = m_writeParams.handshake.IVSeed + 0;
-    p2 = m_writeParams.handshake.IVSeed + 8;
-    m_writeParams.mt19937IV[0].seed(*(reinterpret_cast<uint64_t *>(p1)));
-    m_writeParams.mt19937IV[1].seed(*(reinterpret_cast<uint64_t *>(p2)));
+    // IVSeed follows four bytes in a packed header; copy instead of loading unaligned integers.
+    memcpy(seeds, m_writeParams.handshake.IVSeed, sizeof(seeds));
+    m_writeParams.mt19937IV[0].seed(seeds[0]);
+    m_writeParams.mt19937IV[1].seed(seeds[1]);
 
     ///////////////////////////////////////////////
     // Reception:
@@ -162,8 +173,7 @@ bool Socket_Chain_AES::postAcceptSubInitialization()
     // Decrypt the header.
     m_readParams.cryptoXOR(vFirstLoad, sizeof(HandShakeHeader));
 
-    HandShakeHeader *hshdr = reinterpret_cast<HandShakeHeader *>(vFirstLoad);
-    m_readParams.handshake = *hshdr;
+    memcpy(&m_readParams.handshake, vFirstLoad, sizeof(HandShakeHeader));
 
     // Check the decryption:
     if (memcmp(m_readParams.handshake.magicBytes, "IHDR", 4) != 0)
@@ -173,10 +183,9 @@ bool Socket_Chain_AES::postAcceptSubInitialization()
     // If the decryption is OK... REGEN the AES block...
     m_readParams.cleanAESBlock();
     // Fill the initial Read IV values on MT engine.
-    p1 = m_readParams.handshake.IVSeed + 0;
-    p2 = m_readParams.handshake.IVSeed + 8;
-    m_readParams.mt19937IV[0].seed(*(reinterpret_cast<uint64_t *>(p1)));
-    m_readParams.mt19937IV[1].seed(*(reinterpret_cast<uint64_t *>(p2)));
+    memcpy(seeds, m_readParams.handshake.IVSeed, sizeof(seeds));
+    m_readParams.mt19937IV[0].seed(seeds[0]);
+    m_readParams.mt19937IV[1].seed(seeds[1]);
 
     // clean the mem...
     explicit_bzero(vFirstLoad,sizeof(vFirstLoad));
@@ -205,6 +214,11 @@ const EVP_CIPHER *Socket_Chain_AES::openSSLInit()
 
 bool Socket_Chain_AES::appendNewAESBlock(SideParams *params, const char *key, const char *iv)
 {
+    // A zero block cannot advance the read/write refill loops; EVP takes an int length.
+    if (m_aesRegenBlockSize == 0 || m_aesRegenBlockSize > static_cast<size_t>(INT_MAX))
+    {
+        return false;
+    }
     // Create the AES block here.
     char *cipherText = new char[m_aesRegenBlockSize * 2];
 
@@ -280,8 +294,8 @@ void Socket_Chain_AES::genRandomBytes(char *bytes, size_t size)
     {
         for (size_t szRead = 0; szRead < size;)
         {
-            size_t curRead = fread(bytes + szRead, size - szRead, 1, fp);
-            if (curRead == size - szRead)
+            size_t curRead = fread(bytes + szRead, 1, size - szRead, fp);
+            if (curRead > 0)
             {
                 szRead += curRead;
             }
@@ -335,7 +349,7 @@ void Socket_Chain_AES::genRandomWeakBytes(char *bytes, size_t size)
             break;
         }
         memcpy(rptr, &r64, x >= 8 ? 8 : x);
-        rptr += 8;
+        rptr += x >= 8 ? 8 : x;
     }
 }
 

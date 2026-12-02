@@ -105,6 +105,7 @@ public:
     /**
      * @brief setCustomPipeProcessor Set custom pipe processor.
      * @param value pipe processor.
+     * @param deleteOnExit Delete the processor after processing finishes.
      */
     void setCustomPipeProcessor(Bridge_Thread *value, bool deleteOnExit = false);
 

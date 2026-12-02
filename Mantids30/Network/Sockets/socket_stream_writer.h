@@ -95,10 +95,11 @@ public:
         return ok;
     }
 
+    /** @brief Write a string only when its length fits both the limit and the wire prefix. */
     template<typename T>
     bool writeStringEx(const std::string &str, const size_t &maxSize = std::numeric_limits<T>::max() - 1)
     {
-        if (str.size() > maxSize)
+        if (str.size() > maxSize || str.size() > std::numeric_limits<T>::max())
         {
             writeDeSync();
             return false;

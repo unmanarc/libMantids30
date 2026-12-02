@@ -29,6 +29,7 @@ public:
      */
     int processPipe(Side fwd);
 
+    /** @brief Allocate transfer buffers and prepare configured endpoints for processing. */
     virtual bool startPipeSync();
     /**
      * @brief setBlockSize Set Transfer Block Chunk Size

@@ -77,7 +77,6 @@ bool NetworkInterfaceConfiguration::apply()
         {
             m_ifr.ifr_flags &= ~(IFF_UP | IFF_RUNNING);
         }
-        m_changeState = false;
         setifr = true;
     }
     if (m_changePromiscMode)
@@ -90,7 +89,6 @@ bool NetworkInterfaceConfiguration::apply()
         {
             m_ifr.ifr_flags &= ~(IFF_PROMISC);
         }
-        m_changePromiscMode = false;
         setifr = true;
     }
 
@@ -102,12 +100,17 @@ bool NetworkInterfaceConfiguration::apply()
             m_lastError = "SIOCSIFFLAGS error @" + m_interfaceName;
             return false;
         }
+        // Keep pending changes on failure so apply() can be retried.
+        m_changeState = false;
+        m_changePromiscMode = false;
     }
 
     if (m_changeMTU)
     {
-        m_ifr.ifr_mtu = m_MTU;
-        if (ioctl(m_fd, SIOCSIFMTU, &m_ifr) < 0)
+        // ifr_mtu and ifr_flags share a union; preserve the cached flags.
+        struct ifreq ifrMTU = m_ifr;
+        ifrMTU.ifr_mtu = m_MTU;
+        if (ioctl(m_fd, SIOCSIFMTU, &ifrMTU) < 0)
         {
             m_lastError = "SIOCSIFMTU error @" + m_interfaceName;
             return false;
@@ -252,6 +255,13 @@ NetworkInterfaceConfiguration::~NetworkInterfaceConfiguration()
 #ifndef _WIN32
 bool NetworkInterfaceConfiguration::openInterface(const std::string &_ifaceName)
 {
+    // Reopening replaces the control descriptor, including when the new open fails.
+    if (m_fd >= 0)
+    {
+        close(m_fd);
+        m_fd = -1;
+    }
+    m_ifr = {};
     char errormsg[4096];
     errormsg[4095] = 0;
 
@@ -286,6 +296,8 @@ bool NetworkInterfaceConfiguration::openInterface(const std::string &_ifaceName)
 
         m_lastError = errormsg;
 
+        close(m_fd);
+        m_fd = -1;
         return false;
     }
     return true;
@@ -317,6 +329,7 @@ int NetworkInterfaceConfiguration::getMTU()
     if ((ioctl(sock2, SIOCGIFMTU, &ifr2) == -1))
     {
         m_lastError = "SIOCGIFMTU error @" + m_interfaceName;
+        close(sock2);
         return false;
     }
     close(sock2);

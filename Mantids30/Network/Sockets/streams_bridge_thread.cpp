@@ -1,6 +1,7 @@
 #include "streams_bridge_thread.h"
 #include <cstdint>
 #include <memory>
+#include <limits>
 
 #ifndef WIN32
 #include <netinet/in.h>
@@ -31,7 +32,13 @@ bool Bridge_Thread::sendPing()
 
 bool Bridge_Thread::startPipeSync()
 {
-    return true;
+    // The default processor must be usable without an explicit setBlockSize().
+    if (!block_fwd || !m_block_rev)
+    {
+        setBlockSize(blockSize);
+    }
+    m_terminated = false;
+    return src && m_dstSocket;
 }
 
 void Bridge_Thread::setBlockSize(uint16_t value)
@@ -39,10 +46,11 @@ void Bridge_Thread::setBlockSize(uint16_t value)
     delete[] block_fwd;
     delete[] m_block_rev;
 
-    blockSize = value;
+    blockSize = value ? value : 8192;
 
-    block_fwd = new char[value];
-    m_block_rev = new char[value];
+    block_fwd = new char[blockSize];
+    // Incoming chunks carry a uint16_t length independent of our outgoing size.
+    m_block_rev = new char[std::numeric_limits<uint16_t>::max()];
 }
 
 void Bridge_Thread::terminate()

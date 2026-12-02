@@ -9,6 +9,15 @@ foreach(case lifecycle tcp_ipv4 tcp_ipv6 tcp_options tcp_failures tcp_reuse tcp_
     add_test(NAME sockets_${case} COMMAND sockets_test ${case})
     set_tests_properties(sockets_${case} PROPERTIES TIMEOUT 20 SKIP_RETURN_CODE 77 LABELS "network;sockets")
 endforeach()
+
+add_executable(network_regression_test network_regression_test.cpp)
+target_include_directories(network_regression_test PRIVATE ${CMAKE_SOURCE_DIR})
+target_link_libraries(network_regression_test PRIVATE Mantids30_Network_Sockets Mantids30_Network_Chains Mantids30_Network_Interfaces Threads::Threads ${CMAKE_DL_LIBS})
+foreach(case bridge_default bridge_chunks bridge_shutdown bridge_ownership aes_transfer aes_invalid interfaces_lifecycle interfaces_flags virtual_interface
+             chain_invalid chain_lifecycle chain_detached string_prefix)
+    add_test(NAME network_${case} COMMAND network_regression_test ${case})
+    set_tests_properties(network_${case} PROPERTIES TIMEOUT 15 LABELS "network;regression")
+endforeach()
 find_package(Python3 COMPONENTS Interpreter QUIET)
 find_program(SOCKETS_OPENSSL_EXECUTABLE openssl)
 if(Python3_Interpreter_FOUND AND SOCKETS_OPENSSL_EXECUTABLE)

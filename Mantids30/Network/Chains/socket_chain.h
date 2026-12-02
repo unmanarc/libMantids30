@@ -27,6 +27,7 @@ class Socket_Chain : public Mantids30::Network::Sockets::Socket_Stream
 {
 public:
     Socket_Chain(const std::shared_ptr<Mantids30::Network::Sockets::Socket_Stream> &_baseSocket, bool _deleteBaseSocketOnExit = true);
+    /** @brief Stop forwarding readers and release layers after their workers finish. */
     ~Socket_Chain() override;
 
     /**
@@ -35,8 +36,10 @@ public:
      * @return true if successfully initialized
      */
     bool addToChain(Mantids30::Network::Chains::Socket_Chain_ProtocolBase *chainElement, bool deleteAtExit = false);
+    /** @brief Add a valid socket pair and start its two forwarding workers. */
     bool addToChain(const std::pair<std::shared_ptr<Mantids30::Network::Sockets::Socket_Stream>, std::shared_ptr<Mantids30::Network::Sockets::Socket_Stream>> &sockPairs, bool deleteFirstSocketOnExit = false, bool deleteSecondSocketOnExit = true,
                     bool modeServer = false, bool detached = false, bool endPMode = false);
+    /** @brief Join forwarding workers that were not detached. */
     void waitUntilFinish();
 
     ////////////////////
@@ -94,6 +97,8 @@ private:
 
     struct ChainThreadInfo
     {
+        // Detached workers may finish after their chain has been destroyed.
+        std::shared_ptr<ChainVectorItem> layer;
         std::shared_ptr<Mantids30::Network::Sockets::Socket_Stream> sockets[2];
         int *r0 = nullptr;
         bool *w1 = nullptr;
@@ -107,7 +112,7 @@ private:
 
     bool m_deleteBaseSocketOnExit;
     std::shared_ptr<Mantids30::Network::Sockets::Socket_Stream> m_baseSocket;
-    std::vector<ChainVectorItem *> m_socketLayers;
+    std::vector<std::shared_ptr<ChainVectorItem>> m_socketLayers;
 };
 
 } // namespace Mantids30::Network::Chains

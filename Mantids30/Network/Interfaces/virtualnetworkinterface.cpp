@@ -40,6 +40,8 @@ VirtualNetworkInterface::~VirtualNetworkInterface()
 
 bool VirtualNetworkInterface::start(NetworkInterfaceConfiguration *netcfg, const std::string &netIfaceName)
 {
+    // Release the previous device before replacing its descriptor.
+    stop();
     m_interfaceName = netIfaceName;
     m_interfaceRealName = netIfaceName;
 
@@ -79,7 +81,7 @@ bool VirtualNetworkInterface::start(NetworkInterfaceConfiguration *netcfg, const
     // Create the tun/tap interface.
     ifr.ifr_flags = IFF_TAP | IFF_NO_PI;
 
-    if (m_interfaceName.c_str()[m_interfaceName.size() - 1] >= '0' && m_interfaceName.c_str()[m_interfaceName.size() - 1] <= '9')
+    if (!m_interfaceName.empty() && std::string("0123456789").find(m_interfaceName.back()) != std::string::npos)
     {
         snprintf(ifr.ifr_name, IFNAMSIZ, "%s", m_interfaceName.c_str());
     }
@@ -120,6 +122,7 @@ bool VirtualNetworkInterface::start(NetworkInterfaceConfiguration *netcfg, const
             else
             {
                 m_lastError = netcfg->getLastError();
+                stop();
                 return false;
             }
         }

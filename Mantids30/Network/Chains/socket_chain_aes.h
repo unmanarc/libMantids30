@@ -36,9 +36,12 @@ public:
 
     //////////////////////////////////////////
     // Overwritten functions:
+    /** @brief Read and transform available bytes, returning -1 on generation failure. */
     ssize_t partialRead(void *data, const size_t &datalen) override;
+    /** @brief Transform and write bytes, consuming only the successfully written prefix. */
     ssize_t partialWrite(const void *data, const size_t &datalen) override;
 
+    /** @brief Exchange the fixed header and initialize both stream directions. */
     bool postAcceptSubInitialization() override;
     bool postConnectSubInitialization() override;
 
@@ -78,11 +81,13 @@ private:
             explicit_bzero(currentIV, sizeof(currentIV));
             cleanAESBlock();
         }
+        /** @brief Clear the current allocation using its byte count and adopt its replacement. */
         void cleanAESBlock(char *nAesBlock = nullptr, size_t nAesBlock_curSize = 0)
         {
             if (aesBlock != nullptr)
             {
-                memset(aesBlock, 0, sizeof(aesBlock_curSize));
+                // Residual blocks may contain fewer bytes than sizeof(size_t).
+                explicit_bzero(aesBlock, aesBlock_curSize);
                 delete[] aesBlock;
             }
             aesBlock_curSize = nAesBlock_curSize;
@@ -147,8 +152,11 @@ private:
         size_t aesBlock_curSize = 0;
     };
 
+    /** @brief Fill the requested buffer, falling back if the source cannot be read. */
     void genRandomBytes(char *bytes, size_t size);
+    /** @brief Fill bytes using the fallback generators. */
     void genRandomWeakBytes(char *bytes, size_t size);
+    /** @brief Append a generated block, or return false for invalid sizes or cipher errors. */
     bool appendNewAESBlock(SideParams *params, const char *key, const char *iv);
     void regenIV(SideParams *param);
     /**
@@ -159,7 +167,7 @@ private:
     /**
      * @brief phase1Key Key Negotiation Password... (PSK)
      */
-    char m_phase1Key[32];
+    char m_phase1Key[32]{};
     /**
      * @brief readParams remote read params
      */
