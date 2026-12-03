@@ -45,7 +45,9 @@ public:
     static std::shared_ptr<Mantids30::DataFormat::JWT> createJWTValidator(Mantids30::Runtime::Logs::AppLog *log, const std::string &algorithm, const std::string &key);
 
 private:
+    /** @brief Create a new HMAC file, removing incomplete output on failure. */
     static bool createHMACSecret(Mantids30::Runtime::Logs::AppLog *log, const std::string &filePath);
+    /** @brief Create both RSA files without replacing existing files; remove incomplete output on failure. */
     static bool createRSASecret(Mantids30::Runtime::Logs::AppLog *log, const std::string &keyPath, const std::string &crtPath, uint16_t keySize = 4096);
 
     // ==================== HMAC FUNCTIONS ====================
@@ -105,7 +107,7 @@ private:
     static bool validateAlgorithm(Mantids30::Runtime::Logs::AppLog *log, const std::string &algorithmName);
 
     /**
-     * @brief Removes trailing newline character from a string
+     * @brief Removes a trailing LF or CRLF line ending, including CR left by getline
      * @param str String to process
      */
     static void removeTrailingNewline(std::string &str);

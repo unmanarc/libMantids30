@@ -18,6 +18,7 @@
 #include <sys/stat.h>
 
 #include <fstream>
+#include <cstdio>
 #include <memory>
 #include <optional>
 
@@ -131,6 +132,11 @@ void Mantids30::ConfigBuilder::DataFormat_JWT::Builder::removeTrailingNewline(st
     {
         str.pop_back();
     }
+    // getline removes LF while leaving the CR of a CRLF line ending in place.
+    if (!str.empty() && str.back() == '\r')
+    {
+        str.pop_back();
+    }
 }
 
 bool Mantids30::ConfigBuilder::DataFormat_JWT::Builder::validateFilePermissions(Mantids30::Runtime::Logs::AppLog *log, const std::string &filePath, const std::string &fileType)
@@ -219,7 +225,8 @@ std::shared_ptr<Mantids30::DataFormat::JWT> Mantids30::ConfigBuilder::DataFormat
 bool Mantids30::ConfigBuilder::DataFormat_JWT::Builder::createHMACSecret(Mantids30::Runtime::Logs::AppLog *log, const std::string &filePath)
 {
     bool r = false;
-    int fd = open(filePath.c_str(), O_WRONLY | O_CREAT | O_TRUNC, S_IRUSR | S_IWUSR); // 0600 permissions
+    // Creation must not replace a file that already exists but could not be opened.
+    int fd = open(filePath.c_str(), O_WRONLY | O_CREAT | O_EXCL, S_IRUSR | S_IWUSR); // 0600 permissions
     if (fd != -1)
     {
         FILE *pkeyFile = fdopen(fd, "w");
@@ -227,6 +234,11 @@ bool Mantids30::ConfigBuilder::DataFormat_JWT::Builder::createHMACSecret(Mantids
         {
             const auto rndstr = Mantids30::Core::Helpers::Random::createRandomString(32);
             r = rndstr && fwrite(rndstr->data(), rndstr->size(), 1, pkeyFile) == 1;
+            // Include errors reported when buffered output is closed.
+            if (fclose(pkeyFile) != 0)
+            {
+                r = false;
+            }
 
             if (r)
             {
@@ -236,13 +248,15 @@ bool Mantids30::ConfigBuilder::DataFormat_JWT::Builder::createHMACSecret(Mantids
             {
                 log->log0(__func__, Mantids30::Runtime::Logs::LogLevel::ERROR, "Failed to create JWT HMAC Secret File (3): %s", filePath.c_str());
             }
-
-            fclose(pkeyFile);
         }
         else
         {
             log->log0(__func__, Mantids30::Runtime::Logs::LogLevel::ERROR, "Failed to create JWT HMAC Secret File (2): %s", filePath.c_str());
             close(fd);
+        }
+        if (!r)
+        {
+            std::remove(filePath.c_str());
         }
     }
     else
@@ -360,9 +374,17 @@ std::string Mantids30::ConfigBuilder::DataFormat_JWT::Builder::loadRSAPublicKey(
 
 bool Mantids30::ConfigBuilder::DataFormat_JWT::Builder::createRSASecret(Mantids30::Runtime::Logs::AppLog *log, const std::string &keyPath, const std::string &crtPath, uint16_t keySize)
 {
+    // The two generated files must have distinct, nonempty destinations.
+    if (keyPath.empty() || crtPath.empty() || keyPath == crtPath)
+    {
+        return false;
+    }
+
     EVP_PKEY *pkey = nullptr;
     EVP_PKEY_CTX *ctx = nullptr;
     bool success = false;
+    bool privateKeyCreated = false;
+    bool publicKeyCreated = false;
 
     if (access(keyPath.c_str(), F_OK) && access(crtPath.c_str(), F_OK))
     {
@@ -370,21 +392,37 @@ bool Mantids30::ConfigBuilder::DataFormat_JWT::Builder::createRSASecret(Mantids3
         if (ctx && EVP_PKEY_keygen_init(ctx) > 0 && EVP_PKEY_CTX_set_rsa_keygen_bits(ctx, keySize) > 0 && EVP_PKEY_keygen(ctx, &pkey) > 0)
         {
             // Save private key
-            int fd = open(keyPath.c_str(), O_WRONLY | O_CREAT | O_TRUNC, S_IRUSR | S_IWUSR); // 0600 permissions
+            int fd = open(keyPath.c_str(), O_WRONLY | O_CREAT | O_EXCL, S_IRUSR | S_IWUSR); // 0600 permissions
             if (fd != -1)
             {
+                privateKeyCreated = true;
                 FILE *pkeyFile = fdopen(fd, "w");
                 if (pkeyFile)
                 {
-                    if (PEM_write_PrivateKey(pkeyFile, pkey, nullptr, nullptr, 0, nullptr, nullptr))
+                    if (PEM_write_PrivateKey(pkeyFile, pkey, nullptr, nullptr, 0, nullptr, nullptr) > 0 && fflush(pkeyFile) == 0)
                     {
                         log->log0(__func__, Mantids30::Runtime::Logs::LogLevel::WARNING, "Created JWT X.509 RSA Private Key: %s", keyPath.c_str());
 
                         // Save public key
-                        FILE *pubkeyFile = fopen(crtPath.c_str(), "wb");
+                        // Exclusive creation also rejects alternate spellings of the private-key path.
+                        int publicFD = open(crtPath.c_str(), O_WRONLY | O_CREAT | O_EXCL, 0666);
+                        FILE *pubkeyFile = nullptr;
+                        if (publicFD != -1)
+                        {
+                            publicKeyCreated = true;
+                            pubkeyFile = fdopen(publicFD, "wb");
+                            if (!pubkeyFile)
+                            {
+                                close(publicFD);
+                            }
+                        }
                         if (pubkeyFile)
                         {
                             success = PEM_write_PUBKEY(pubkeyFile, pkey) > 0;
+                            if (fclose(pubkeyFile) != 0)
+                            {
+                                success = false;
+                            }
                             if (success)
                             {
                                 log->log0(__func__, Mantids30::Runtime::Logs::LogLevel::WARNING, "Created JWT X.509 RSA Public Key: %s", crtPath.c_str());
@@ -393,7 +431,6 @@ bool Mantids30::ConfigBuilder::DataFormat_JWT::Builder::createRSASecret(Mantids3
                             {
                                 log->log0(__func__, Mantids30::Runtime::Logs::LogLevel::ERROR, "Failed to write X.509 RSA Public Key (2): %s", crtPath.c_str());
                             }
-                            fclose(pubkeyFile);
                         }
                         else
                         {
@@ -404,7 +441,10 @@ bool Mantids30::ConfigBuilder::DataFormat_JWT::Builder::createRSASecret(Mantids3
                     {
                         log->log0(__func__, Mantids30::Runtime::Logs::LogLevel::ERROR, "Failed to write X.509 RSA Private Key (2): %s", keyPath.c_str());
                     }
-                    fclose(pkeyFile);
+                    if (fclose(pkeyFile) != 0)
+                    {
+                        success = false;
+                    }
                 }
                 else
                 {
@@ -420,6 +460,19 @@ bool Mantids30::ConfigBuilder::DataFormat_JWT::Builder::createRSASecret(Mantids3
         else
         {
             log->log0(__func__, Mantids30::Runtime::Logs::LogLevel::ERROR, "Failed to generate X.509 RSA Keys (1)");
+        }
+    }
+
+    // Remove only files created by this attempt so a later start can retry the pair.
+    if (!success)
+    {
+        if (privateKeyCreated)
+        {
+            std::remove(keyPath.c_str());
+        }
+        if (publicKeyCreated)
+        {
+            std::remove(crtPath.c_str());
         }
     }
 

@@ -3,6 +3,7 @@
 #include <Mantids30/Core/Helpers/propertytree.h>
 
 #include <memory>
+#include <stdexcept>
 
 using namespace Mantids30;
 using Mantids30::Core::Helpers::PropertyTree;
@@ -74,55 +75,39 @@ std::shared_ptr<Mantids30::Runtime::Logs::WebLog> Mantids30::ConfigBuilder::Runt
     log->config.queueMaxInsertWaitTimeInMS = PropertyTree::get<uint32_t>(config, "Logs.QueueMaxInsertWaitTimeInMS", 100, vars);
     log->config.useThreadedQueue = PropertyTree::get<bool>(config, "Logs.UseThreadedQueue", true, vars);
 
-    // Handle rotation schedule
-    const std::string minuteStr = PropertyTree::get<std::string>(config, "Logs.RotateSchedule.Minute", "*", vars);
-    if (minuteStr != "*")
+    // Parse complete schedule values without throwing or truncating oversized numbers.
+    struct ScheduleField
     {
-        log->config.rotationSchedule.minute = std::make_optional(static_cast<uint32_t>(std::stoul(minuteStr)));
-    }
-    else
+        const char *path;
+        uint32_t minimum;
+        uint32_t maximum;
+        std::optional<uint32_t> *value;
+    };
+    const ScheduleField fields[] = {
+        {"Logs.RotateSchedule.Minute", 0, 59, &log->config.rotationSchedule.minute},
+        {"Logs.RotateSchedule.Hour", 0, 23, &log->config.rotationSchedule.hour},
+        {"Logs.RotateSchedule.DayOfWeek", 0, 6, &log->config.rotationSchedule.dayOfWeek},
+        {"Logs.RotateSchedule.DayOfMonth", 1, 31, &log->config.rotationSchedule.dayOfMonth},
+        {"Logs.RotateSchedule.Month", 1, 12, &log->config.rotationSchedule.month}
+    };
+    for (const auto &field : fields)
     {
-        log->config.rotationSchedule.minute = std::nullopt;
-    }
-
-    const std::string hourStr = PropertyTree::get<std::string>(config, "Logs.RotateSchedule.Hour", "*", vars);
-    if (hourStr != "*")
-    {
-        log->config.rotationSchedule.hour = std::make_optional(static_cast<uint32_t>(std::stoul(hourStr)));
-    }
-    else
-    {
-        log->config.rotationSchedule.hour = std::nullopt;
-    }
-
-    const std::string dayOfWeekStr = PropertyTree::get<std::string>(config, "Logs.RotateSchedule.DayOfWeek", "*", vars);
-    if (dayOfWeekStr != "*")
-    {
-        log->config.rotationSchedule.dayOfWeek = std::make_optional(static_cast<uint32_t>(std::stoul(dayOfWeekStr)));
-    }
-    else
-    {
-        log->config.rotationSchedule.dayOfWeek = std::nullopt;
-    }
-
-    const std::string dayOfMonthStr = PropertyTree::get<std::string>(config, "Logs.RotateSchedule.DayOfMonth", "*", vars);
-    if (dayOfMonthStr != "*")
-    {
-        log->config.rotationSchedule.dayOfMonth = std::make_optional(static_cast<uint32_t>(std::stoul(dayOfMonthStr)));
-    }
-    else
-    {
-        log->config.rotationSchedule.dayOfMonth = std::nullopt;
-    }
-
-    const std::string monthStr = PropertyTree::get<std::string>(config, "Logs.RotateSchedule.Month", "*", vars);
-    if (monthStr != "*")
-    {
-        log->config.rotationSchedule.month = std::make_optional(static_cast<uint32_t>(std::stoul(monthStr)));
-    }
-    else
-    {
-        log->config.rotationSchedule.month = std::nullopt;
+        const std::string value = PropertyTree::get<std::string>(config, field.path, "*", vars);
+        if (value == "*")
+        {
+            *field.value = std::nullopt;
+            continue;
+        }
+        const auto parsed = boost::property_tree::ptree(value).get_value_optional<uint32_t>();
+        if (!parsed || *parsed < field.minimum || *parsed > field.maximum)
+        {
+            if (appLog)
+            {
+                appLog->log0(__func__, Mantids30::Runtime::Logs::LogLevel::ERROR, "Invalid web log rotation schedule: %s=%s", field.path, value.c_str());
+            }
+            return nullptr;
+        }
+        *field.value = *parsed;
     }
 
     // Handle max file size
@@ -138,9 +123,23 @@ std::shared_ptr<Mantids30::Runtime::Logs::WebLog> Mantids30::ConfigBuilder::Runt
 
     // Handle log format
     std::string logFormatStr = PropertyTree::get<std::string>(config, "Logs.LogFormat", "JSON", vars);
-    log->config.setLogFormat(logFormatStr);
+    try
+    {
+        log->config.setLogFormat(logFormatStr);
+    }
+    catch (const std::invalid_argument &)
+    {
+        if (appLog)
+        {
+            appLog->log0(__func__, Mantids30::Runtime::Logs::LogLevel::ERROR, "Invalid web log format: %s", logFormatStr.c_str());
+        }
+        return nullptr;
+    }
 
-    log->start();
+    if (!log->start())
+    {
+        return nullptr;
+    }
 
     return log;
 }

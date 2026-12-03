@@ -193,7 +193,9 @@ Mantids30::Server::WebRESTFul::Engine *Mantids30::ConfigBuilder::Server_WebRESTF
 
     // Create and configure the web server instance
     {
-        Mantids30::Server::WebRESTFul::Engine *webServer = new Mantids30::Server::WebRESTFul::Engine();
+        // Retain ownership until every initialization step has succeeded.
+        std::unique_ptr<Mantids30::Server::WebRESTFul::Engine> webServerOwner = std::make_unique<Mantids30::Server::WebRESTFul::Engine>();
+        Mantids30::Server::WebRESTFul::Engine *webServer = webServerOwner.get();
         // Setup the App Log
         webServer->config.appLog = appLog;
         // Setup the RPC Log:
@@ -202,14 +204,13 @@ Mantids30::Server::WebRESTFul::Engine *Mantids30::ConfigBuilder::Server_WebRESTF
         webServer->config.webLog = Mantids30::ConfigBuilder::Runtime_Logs::Builder::createWebLog(appLog, config, vars);
         if (!webServer->config.webLog)
         {
-            delete webServer;
             return nullptr;
         }
 
         appLog->log0(__func__, LogLevel::DEBUG, "[%p] %s service listeners configured", reinterpret_cast<void *>(webServer), serviceName.c_str());
 
         std::string resourcesPath = PropertyTree::get<std::string>(config, "ResourcesPath", defaultResourcePath, vars);
-        if ((options & REST_ENGINE_DISABLE_RESOURCES) == 0 || resourcesPath.empty())
+        if ((options & REST_ENGINE_DISABLE_RESOURCES) == 0)
         {
             appLog->log0(__func__, LogLevel::DEBUG, "[%p] Setting document root path to %s", reinterpret_cast<void *>(webServer), resourcesPath.c_str());
             if (!webServer->config.setDocumentRootPath(resourcesPath))
@@ -327,7 +328,8 @@ Mantids30::Server::WebRESTFul::Engine *Mantids30::ConfigBuilder::Server_WebRESTF
         appLog->log0(__func__, LogLevel::DEBUG, "[%p] Using %s", reinterpret_cast<void *>(webServer), useThreadPool ? "thread pool" : "multi-threading");
 
         // Resolve a local copy before acceptors parse their typed thread settings.
-        auto threadConfig = config.get_child("Threads");
+        const boost::property_tree::ptree defaultThreadConfig;
+        auto threadConfig = config.get_child("Threads", defaultThreadConfig);
         resolveConfigurationVariables(threadConfig, vars);
 
         if (useThreadPool)
@@ -351,7 +353,6 @@ Mantids30::Server::WebRESTFul::Engine *Mantids30::ConfigBuilder::Server_WebRESTF
                 if (!param)
                 {
                     appLog->log0(__func__, LogLevel::CRITICAL, "Invalid proxy configuration for path '%s'", proxy.first.c_str());
-                    delete webServer;
                     return nullptr;
                 }
                 param->proxyPath = proxy.first;
@@ -380,7 +381,7 @@ Mantids30::Server::WebRESTFul::Engine *Mantids30::ConfigBuilder::Server_WebRESTF
             }
         }
 
-        return webServer;
+        return webServerOwner.release();
     }
 }
 
