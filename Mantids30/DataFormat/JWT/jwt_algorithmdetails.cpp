@@ -32,17 +32,41 @@ JWT::AlgorithmDetails::AlgorithmDetails(Algorithm algorithm)
     case Algorithm::RS256:
         nid = NID_sha256;
         usingRSA = true;
+        keySize = 4096;
         strcpy(algorithmStr, "RS256");
         break;
     case Algorithm::RS384:
         nid = NID_sha384;
         usingRSA = true;
+        keySize = 4096;
         strcpy(algorithmStr, "RS384");
         break;
     case Algorithm::RS512:
         nid = NID_sha512;
         usingRSA = true;
+        keySize = 4096;
         strcpy(algorithmStr, "RS512");
+        break;
+    case Algorithm::ES256:
+        nid = NID_sha256;
+        usingEC = true;
+        curveNid = NID_X9_62_prime256v1;
+        keySize = 256;
+        strcpy(algorithmStr, "ES256");
+        break;
+    case Algorithm::ES384:
+        nid = NID_sha384;
+        usingEC = true;
+        curveNid = NID_secp384r1;
+        keySize = 384;
+        strcpy(algorithmStr, "ES384");
+        break;
+    case Algorithm::ES512:
+        nid = NID_sha512;
+        usingEC = true;
+        curveNid = NID_secp521r1;
+        keySize = 521;
+        strcpy(algorithmStr, "ES512");
         break;
     }
 }
@@ -74,6 +98,18 @@ JWT::AlgorithmDetails::AlgorithmDetails(const char *algorithm)
     else if (!strncmp(algorithm, "RS384", 16))
     {
         *this = AlgorithmDetails(JWT::Algorithm::RS384);
+    }
+    else if (!strncmp(algorithm, "ES256", 16))
+    {
+        *this = AlgorithmDetails(JWT::Algorithm::ES256);
+    }
+    else if (!strncmp(algorithm, "ES384", 16))
+    {
+        *this = AlgorithmDetails(JWT::Algorithm::ES384);
+    }
+    else if (!strncmp(algorithm, "ES512", 16))
+    {
+        *this = AlgorithmDetails(JWT::Algorithm::ES512);
     }
     else
     {

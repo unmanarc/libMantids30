@@ -32,14 +32,17 @@ public:
         HS512, /**< HMAC with SHA-512 */
         RS256, /**< RSA with SHA-256 */
         RS384, /**< RSA with SHA-384 */
-        RS512  /**< RSA with SHA-512 */
+        RS512, /**< RSA with SHA-512 */
+        ES256, /**< ECDSA with P-256 and SHA-256 */
+        ES384, /**< ECDSA with P-384 and SHA-384 */
+        ES512  /**< ECDSA with P-521 and SHA-512 */
     };
 
     /**
      * @brief Struct that contains information about a JWT algorithm.
      *
      * This struct is used to hold the details of a JWT algorithm, including
-     * its name, OpenSSL NID, and whether it uses HMAC or RSA encryption.
+     * its name, OpenSSL NID, and whether it uses HMAC, RSA or ECDSA signatures.
      */
     struct AlgorithmDetails
     {
@@ -58,8 +61,11 @@ public:
         AlgorithmDetails(const char *algorithm);
 
         int nid;               ///< The OpenSSL NID of the algorithm.
-        bool isUsingHMAC;      ///< True if the algorithm uses HMAC encryption, false otherwise.
-        bool usingRSA;         ///< True if the algorithm uses RSA encryption, false otherwise.
+        bool isUsingHMAC;       ///< True for HMAC algorithms.
+        bool usingRSA;          ///< True for RSA algorithms.
+        bool usingEC = false;  ///< True for ECDSA algorithms.
+        int curveNid = 0;       ///< Required EC curve NID, or zero for other algorithms.
+        uint16_t keySize = 0;   ///< Default RSA size or required EC size in bits.
         char algorithmStr[16]; ///< The name of the algorithm, as a null-terminated string.
         Algorithm algorithm;   ///< The algorithm enum value.
     };
@@ -339,7 +345,7 @@ public:
         }
 
         /**
-         * @brief Enumeration for possible results of createSignature() or createHMACSignature() or createRSASignature
+         * @brief Possible results of HMAC, RSA or ECDSA signature generation
          *
          */
         enum class Result : int8_t
@@ -365,6 +371,16 @@ public:
     JWT(const Algorithm &algorithm = Algorithm::HS256)
         : m_algorithm(algorithm)
     {}
+
+    /**
+     * @brief Generate a PEM key pair for this object's RSA or ECDSA algorithm.
+     * @param privateKey Receives an unencrypted private key on success.
+     * @param publicKey Receives a SubjectPublicKeyInfo public key on success.
+     * @param keySize Bits; zero selects RSA 4096 or the algorithm's required EC size
+     *        (ES256: 256, ES384: 384, ES512: 521). RSA requires at least 2048 bits.
+     * @return False for HMAC, invalid sizes or OpenSSL failure; outputs remain unchanged.
+     */
+    bool generateKeyPair(std::string &privateKey, std::string &publicKey, uint16_t keySize = 0) const;
 
     /**
      * @brief Check if a given algorithm is supported
@@ -405,7 +421,7 @@ public:
         BASE64_INVALID      = 1u << 1, /**< A part decoded to an empty string */
         HEADER_JSON_INVALID = 1u << 2, /**< Header is not valid JSON */
         ALG_NOT_SUPPORTED   = 1u << 3, /**< 'alg' is missing or unsupported */
-        SIGNATURE_MISMATCH  = 1u << 4, /**< HMAC/RSA signature did not verify */
+        SIGNATURE_MISMATCH  = 1u << 4, /**< HMAC/RSA/ECDSA signature did not verify */
         REVOKED             = 1u << 5, /**< Signature is on the revocation list */
         EXPIRED             = 1u << 6, /**< 'exp' claim is in the past */
         NOT_YET_VALID       = 1u << 7, /**< 'nbf' claim is in the future */
@@ -478,14 +494,14 @@ public:
     void setSharedSecret(const std::string &newSharedSecret);
 
     /**
-     * @brief Set the public key for RSA algorithms
+     * @brief Set the public key for RSA or ECDSA algorithms
      *
      * @param newPublicSecret Public key to set
      */
     void setPublicSecret(const std::string &newPublicSecret);
 
     /**
-     * @brief Set the private key for RSA algorithms
+     * @brief Set the private key for RSA or ECDSA algorithms
      *
      * @param newPrivateSecret Private key to set
      */
@@ -561,25 +577,21 @@ private:
      *
      * @param hashType The integer representation of the hash algorithm to use.
      * @param data The input data to be signed.
-     * @param digestOut A pointer to the output buffer to store the generated signature.
-     * @param digestOutLength A pointer to the length of the generated signature.
-     * @return RAWSignature::Result The result of the signature generation operation.
+     * @return Owned signature and operation status.
      */
     std::shared_ptr<RAWSignature> createHMACSignature(int hashType, const std::string &data);
 
     /**
-     * @brief Generates an RSA signature using the specified hash algorithm.
+     * @brief Generates an RSA or JWS ECDSA signature using the specified hash algorithm.
      *
      * @param hashType The integer representation of the hash algorithm to use.
      * @param data The input data to be signed.
-     * @param digestOut A pointer to the output buffer to store the generated signature.
-     * @param digestOutLength A pointer to the length of the generated signature.
-     * @return RAWSignature::Result The result of the signature generation operation.
+     * @return Owned signature and operation status.
      */
-    std::shared_ptr<RAWSignature> createRSASignature(int hashType, const std::string &data);
+    std::shared_ptr<RAWSignature> createAsymmetricSignature(int hashType, const std::string &data);
 
     /**
-     * @brief Validates an RSA signature using the specified hash algorithm.
+     * @brief Validates an RSA or JWS ECDSA signature using the specified hash algorithm.
      *
      * @param hashType The integer representation of the hash algorithm to use.
      * @param data The input data that was signed.
@@ -587,7 +599,7 @@ private:
      * @param signatureLength The length of the signature buffer.
      * @return int 0 if the signature is valid, -1 otherwise.
      */
-    int validateRSASignature(int hashType, const std::string &data, const char *signature, unsigned int signatureLength);
+    int validateAsymmetricSignature(int hashType, const std::string &data, const char *signature, unsigned int signatureLength);
 
     /**
      * @brief Returns the integer representation of the currently used hash algorithm.

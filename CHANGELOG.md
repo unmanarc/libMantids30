@@ -17,6 +17,12 @@ The current development series is `3.0.0`, defined by `SVERSION` in
 
 ### Added
 
+- JWT ECDSA signing and verification with ES256/P-256, ES384/P-384 and
+  ES512/P-521, including JWS signature encoding and exact curve checks.
+- JWT PEM key-pair generation with configurable RSA sizes (4096-bit default)
+  and algorithm-matched EC sizes; configuration builders support `CreateECSize`
+  alongside `CreateRSASize` and reject invalid size settings.
+
 - GitHub Actions CI covering Ubuntu 24.04/26.04, Debian 12/13 and
   RHEL 8/9/10, building both shared and static libraries.
 - Issue templates, pull request template and Dependabot configuration for

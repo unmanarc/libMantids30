@@ -9,10 +9,8 @@
 #include <Mantids30/Core/Helpers/random.h>
 #include <Mantids30/Runtime/Logs/loglevels.h>
 
-#include <openssl/bn.h>
 #include <openssl/evp.h>
 #include <openssl/pem.h>
-#include <openssl/rsa.h>
 
 #include <fcntl.h>
 #include <sys/stat.h>
@@ -21,6 +19,8 @@
 #include <cstdio>
 #include <memory>
 #include <optional>
+#include <charconv>
+#include <limits>
 
 using namespace Mantids30;
 using Mantids30::Core::Helpers::PropertyTree;
@@ -40,10 +40,15 @@ std::shared_ptr<Mantids30::DataFormat::JWT> Mantids30::ConfigBuilder::DataFormat
         const auto secret = loadHMACSecret(log, PropertyTree::get<std::string>(ptr, configClassName + ".HMACSecretFile", "jwt/jwt_secret.key", vars), createIfNotPresent);
         return createHMACJWT(log, algorithmDetails, secret, "signing");
     }
-    const auto privateKey = loadRSAPrivateKey(log,
+    const auto keySize = getGenerationKeySize(log, ptr, configClassName, algorithmDetails, vars);
+    if (!keySize)
+    {
+        return nullptr;
+    }
+    const auto privateKey = loadPrivateKey(log,
         PropertyTree::get<std::string>(ptr, configClassName + ".PrivateKeyFile", "jwt.key", vars),
         PropertyTree::get<std::string>(ptr, configClassName + ".PublicKeyFile", "jwt.pub", vars),
-        createIfNotPresent, PropertyTree::get<uint16_t>(ptr, configClassName + ".CreateRSASize", 4096, vars));
+        createIfNotPresent, algorithmDetails.algorithm, *keySize);
     if (privateKey.empty())
     {
         return nullptr;
@@ -68,10 +73,15 @@ std::shared_ptr<Mantids30::DataFormat::JWT> Mantids30::ConfigBuilder::DataFormat
         const auto secret = loadHMACSecret(log, PropertyTree::get<std::string>(ptr, configClassName + ".HMACSecretFile", "jwt/jwt_secret.key", vars), createIfNotPresent);
         return createHMACJWT(log, algorithmDetails, secret, "validation");
     }
-    const auto publicKey = loadRSAPublicKey(log,
+    const auto keySize = getGenerationKeySize(log, ptr, configClassName, algorithmDetails, vars);
+    if (!keySize)
+    {
+        return nullptr;
+    }
+    const auto publicKey = loadPublicKey(log,
         PropertyTree::get<std::string>(ptr, configClassName + ".PublicKeyFile", "jwt.pub", vars),
         PropertyTree::get<std::string>(ptr, configClassName + ".PrivateKeyFile", "jwt.key", vars),
-        createIfNotPresent, PropertyTree::get<uint16_t>(ptr, configClassName + ".CreateRSASize", 4096, vars));
+        createIfNotPresent, algorithmDetails.algorithm, *keySize);
     if (publicKey.empty())
     {
         return nullptr;
@@ -100,7 +110,7 @@ std::shared_ptr<Mantids30::DataFormat::JWT> Mantids30::ConfigBuilder::DataFormat
     }
     else
     {
-        // RSA-based validation
+        // RSA or ECDSA public-key validation
         if (key.empty())
         {
             log->log0(__func__, Mantids30::Runtime::Logs::LogLevel::CRITICAL, "No JWT Public Validation Key Configured.");
@@ -115,6 +125,25 @@ std::shared_ptr<Mantids30::DataFormat::JWT> Mantids30::ConfigBuilder::DataFormat
 }
 
 // ==================== HELPER FUNCTIONS ====================
+
+std::optional<uint16_t> Mantids30::ConfigBuilder::DataFormat_JWT::Builder::getGenerationKeySize(
+    Mantids30::Runtime::Logs::AppLog *log, const boost::property_tree::ptree &ptr, const std::string &configClassName,
+    const DataFormat::JWT::AlgorithmDetails &algorithmDetails, const std::map<std::string, std::string> &vars)
+{
+    const auto sizeOption = algorithmDetails.usingRSA ? ".CreateRSASize" : ".CreateECSize";
+    const auto text = PropertyTree::get<std::string>(ptr, configClassName + sizeOption, std::to_string(algorithmDetails.keySize), vars);
+    unsigned int size = 0;
+    const auto result = std::from_chars(text.data(), text.data() + text.size(), size);
+    // Invalid explicit options must fail rather than silently select a default.
+    if (result.ec != std::errc{} || result.ptr != text.data() + text.size()
+        || size > std::numeric_limits<uint16_t>::max()
+        || (algorithmDetails.usingRSA ? size < 2048 : size != algorithmDetails.keySize))
+    {
+        log->log0(__func__, Runtime::Logs::LogLevel::ERROR, "Invalid JWT key size '%s' for %s.", text.c_str(), algorithmDetails.algorithmStr);
+        return std::nullopt;
+    }
+    return static_cast<uint16_t>(size);
+}
 
 bool Mantids30::ConfigBuilder::DataFormat_JWT::Builder::validateAlgorithm(Mantids30::Runtime::Logs::AppLog *log, const std::string &algorithmName)
 {
@@ -267,19 +296,19 @@ bool Mantids30::ConfigBuilder::DataFormat_JWT::Builder::createHMACSecret(Mantids
     return r;
 }
 
-// ==================== RSA FUNCTIONS ====================
+// ==================== ASYMMETRIC KEY FUNCTIONS ====================
 
-std::string Mantids30::ConfigBuilder::DataFormat_JWT::Builder::loadRSAPrivateKey(Mantids30::Runtime::Logs::AppLog *log, const std::string &privateKeyFilePath, const std::string &publicKeyFilePath, bool createIfNotPresent, uint16_t createRSASize)
+std::string Mantids30::ConfigBuilder::DataFormat_JWT::Builder::loadPrivateKey(Mantids30::Runtime::Logs::AppLog *log, const std::string &privateKeyFilePath, const std::string &publicKeyFilePath, bool createIfNotPresent, DataFormat::JWT::Algorithm algorithm, uint16_t keySize)
 {
     if (privateKeyFilePath.empty())
     {
-        log->log0(__func__, Mantids30::Runtime::Logs::LogLevel::INFO, "No JWT RSA Signing Key Configured.");
+        log->log0(__func__, Mantids30::Runtime::Logs::LogLevel::INFO, "No JWT asymmetric signing key Configured.");
         return "";
     }
 
     // Try to open file with optional creation
     FILE *privateKeyFP = fopen(privateKeyFilePath.c_str(), "r");
-    if (privateKeyFP == nullptr && createIfNotPresent && createRSASecret(log, privateKeyFilePath, publicKeyFilePath, createRSASize))
+    if (privateKeyFP == nullptr && createIfNotPresent && createAsymmetricSecret(log, privateKeyFilePath, publicKeyFilePath, algorithm, keySize))
     {
         privateKeyFP = fopen(privateKeyFilePath.c_str(), "r");
     }
@@ -291,7 +320,7 @@ std::string Mantids30::ConfigBuilder::DataFormat_JWT::Builder::loadRSAPrivateKey
     }
 
     // Validate file permissions
-    if (!validateFilePermissions(log, privateKeyFilePath, "JWT RSA Signing Key secret"))
+    if (!validateFilePermissions(log, privateKeyFilePath, "JWT asymmetric signing key secret"))
     {
         fclose(privateKeyFP);
         return "";
@@ -311,7 +340,7 @@ std::string Mantids30::ConfigBuilder::DataFormat_JWT::Builder::loadRSAPrivateKey
         fileContent.assign(privateKeyStr, privateKeyLen);
 
         BIO_free(privateKeyBio);
-        log->log0(__func__, Mantids30::Runtime::Logs::LogLevel::INFO, "JWT RSA Signing Key Loaded.");
+        log->log0(__func__, Mantids30::Runtime::Logs::LogLevel::INFO, "JWT asymmetric signing key Loaded.");
     }
     else
     {
@@ -324,17 +353,17 @@ std::string Mantids30::ConfigBuilder::DataFormat_JWT::Builder::loadRSAPrivateKey
     return fileContent;
 }
 
-std::string Mantids30::ConfigBuilder::DataFormat_JWT::Builder::loadRSAPublicKey(Mantids30::Runtime::Logs::AppLog *log, const std::string &publicKeyFilePath, const std::string &privateKeyFilePath, bool createIfNotPresent, uint16_t createRSASize)
+std::string Mantids30::ConfigBuilder::DataFormat_JWT::Builder::loadPublicKey(Mantids30::Runtime::Logs::AppLog *log, const std::string &publicKeyFilePath, const std::string &privateKeyFilePath, bool createIfNotPresent, DataFormat::JWT::Algorithm algorithm, uint16_t keySize)
 {
     if (publicKeyFilePath.empty())
     {
-        log->log0(__func__, Mantids30::Runtime::Logs::LogLevel::CRITICAL, "No JWT RSA Validation Key Configured.");
+        log->log0(__func__, Mantids30::Runtime::Logs::LogLevel::CRITICAL, "No JWT asymmetric validation key Configured.");
         return "";
     }
 
     // Try to open file with optional creation
     FILE *publicKeyFP = fopen(publicKeyFilePath.c_str(), "r");
-    if (publicKeyFP == nullptr && createIfNotPresent && createRSASecret(log, privateKeyFilePath, publicKeyFilePath, createRSASize))
+    if (publicKeyFP == nullptr && createIfNotPresent && createAsymmetricSecret(log, privateKeyFilePath, publicKeyFilePath, algorithm, keySize))
     {
         publicKeyFP = fopen(publicKeyFilePath.c_str(), "r");
     }
@@ -359,7 +388,7 @@ std::string Mantids30::ConfigBuilder::DataFormat_JWT::Builder::loadRSAPublicKey(
         fileContent.assign(publicKeyStr, publicKeyLen);
 
         BIO_free(publicKeyBio);
-        log->log0(__func__, Mantids30::Runtime::Logs::LogLevel::INFO, "JWT RSA Validation Key Loaded.");
+        log->log0(__func__, Mantids30::Runtime::Logs::LogLevel::INFO, "JWT asymmetric validation key Loaded.");
     }
     else
     {
@@ -372,7 +401,7 @@ std::string Mantids30::ConfigBuilder::DataFormat_JWT::Builder::loadRSAPublicKey(
     return fileContent;
 }
 
-bool Mantids30::ConfigBuilder::DataFormat_JWT::Builder::createRSASecret(Mantids30::Runtime::Logs::AppLog *log, const std::string &keyPath, const std::string &crtPath, uint16_t keySize)
+bool Mantids30::ConfigBuilder::DataFormat_JWT::Builder::createAsymmetricSecret(Mantids30::Runtime::Logs::AppLog *log, const std::string &keyPath, const std::string &crtPath, DataFormat::JWT::Algorithm algorithm, uint16_t keySize)
 {
     // The two generated files must have distinct, nonempty destinations.
     if (keyPath.empty() || crtPath.empty() || keyPath == crtPath)
@@ -380,16 +409,16 @@ bool Mantids30::ConfigBuilder::DataFormat_JWT::Builder::createRSASecret(Mantids3
         return false;
     }
 
-    EVP_PKEY *pkey = nullptr;
-    EVP_PKEY_CTX *ctx = nullptr;
+    std::string privateKey;
+    std::string publicKey;
     bool success = false;
     bool privateKeyCreated = false;
     bool publicKeyCreated = false;
 
     if (access(keyPath.c_str(), F_OK) && access(crtPath.c_str(), F_OK))
     {
-        ctx = EVP_PKEY_CTX_new_id(EVP_PKEY_RSA, nullptr);
-        if (ctx && EVP_PKEY_keygen_init(ctx) > 0 && EVP_PKEY_CTX_set_rsa_keygen_bits(ctx, keySize) > 0 && EVP_PKEY_keygen(ctx, &pkey) > 0)
+        const DataFormat::JWT generator(algorithm);
+        if (generator.generateKeyPair(privateKey, publicKey, keySize))
         {
             // Save private key
             int fd = open(keyPath.c_str(), O_WRONLY | O_CREAT | O_EXCL, S_IRUSR | S_IWUSR); // 0600 permissions
@@ -399,9 +428,9 @@ bool Mantids30::ConfigBuilder::DataFormat_JWT::Builder::createRSASecret(Mantids3
                 FILE *pkeyFile = fdopen(fd, "w");
                 if (pkeyFile)
                 {
-                    if (PEM_write_PrivateKey(pkeyFile, pkey, nullptr, nullptr, 0, nullptr, nullptr) > 0 && fflush(pkeyFile) == 0)
+                    if (fwrite(privateKey.data(), 1, privateKey.size(), pkeyFile) == privateKey.size() && fflush(pkeyFile) == 0)
                     {
-                        log->log0(__func__, Mantids30::Runtime::Logs::LogLevel::WARNING, "Created JWT X.509 RSA Private Key: %s", keyPath.c_str());
+                        log->log0(__func__, Mantids30::Runtime::Logs::LogLevel::WARNING, "Created JWT asymmetric private key: %s", keyPath.c_str());
 
                         // Save public key
                         // Exclusive creation also rejects alternate spellings of the private-key path.
@@ -418,28 +447,28 @@ bool Mantids30::ConfigBuilder::DataFormat_JWT::Builder::createRSASecret(Mantids3
                         }
                         if (pubkeyFile)
                         {
-                            success = PEM_write_PUBKEY(pubkeyFile, pkey) > 0;
+                            success = fwrite(publicKey.data(), 1, publicKey.size(), pubkeyFile) == publicKey.size();
                             if (fclose(pubkeyFile) != 0)
                             {
                                 success = false;
                             }
                             if (success)
                             {
-                                log->log0(__func__, Mantids30::Runtime::Logs::LogLevel::WARNING, "Created JWT X.509 RSA Public Key: %s", crtPath.c_str());
+                                log->log0(__func__, Mantids30::Runtime::Logs::LogLevel::WARNING, "Created JWT asymmetric public key: %s", crtPath.c_str());
                             }
                             else
                             {
-                                log->log0(__func__, Mantids30::Runtime::Logs::LogLevel::ERROR, "Failed to write X.509 RSA Public Key (2): %s", crtPath.c_str());
+                                log->log0(__func__, Mantids30::Runtime::Logs::LogLevel::ERROR, "Failed to write asymmetric public key (2): %s", crtPath.c_str());
                             }
                         }
                         else
                         {
-                            log->log0(__func__, Mantids30::Runtime::Logs::LogLevel::ERROR, "Failed to write X.509 RSA Public Key (1): %s", crtPath.c_str());
+                            log->log0(__func__, Mantids30::Runtime::Logs::LogLevel::ERROR, "Failed to write asymmetric public key (1): %s", crtPath.c_str());
                         }
                     }
                     else
                     {
-                        log->log0(__func__, Mantids30::Runtime::Logs::LogLevel::ERROR, "Failed to write X.509 RSA Private Key (2): %s", keyPath.c_str());
+                        log->log0(__func__, Mantids30::Runtime::Logs::LogLevel::ERROR, "Failed to write asymmetric private key (2): %s", keyPath.c_str());
                     }
                     if (fclose(pkeyFile) != 0)
                     {
@@ -448,18 +477,18 @@ bool Mantids30::ConfigBuilder::DataFormat_JWT::Builder::createRSASecret(Mantids3
                 }
                 else
                 {
-                    log->log0(__func__, Mantids30::Runtime::Logs::LogLevel::ERROR, "Failed to write X.509 RSA Private Key (1): %s", keyPath.c_str());
+                    log->log0(__func__, Mantids30::Runtime::Logs::LogLevel::ERROR, "Failed to write asymmetric private key (1): %s", keyPath.c_str());
                     close(fd);
                 }
             }
             else
             {
-                log->log0(__func__, Mantids30::Runtime::Logs::LogLevel::ERROR, "Failed to generate X.509 RSA Keys (2)");
+                log->log0(__func__, Mantids30::Runtime::Logs::LogLevel::ERROR, "Failed to generate asymmetric keys (2)");
             }
         }
         else
         {
-            log->log0(__func__, Mantids30::Runtime::Logs::LogLevel::ERROR, "Failed to generate X.509 RSA Keys (1)");
+            log->log0(__func__, Mantids30::Runtime::Logs::LogLevel::ERROR, "Failed to generate asymmetric keys (1)");
         }
     }
 
@@ -474,15 +503,6 @@ bool Mantids30::ConfigBuilder::DataFormat_JWT::Builder::createRSASecret(Mantids3
         {
             std::remove(crtPath.c_str());
         }
-    }
-
-    if (pkey)
-    {
-        EVP_PKEY_free(pkey);
-    }
-    if (ctx)
-    {
-        EVP_PKEY_CTX_free(ctx);
     }
 
     return success;
