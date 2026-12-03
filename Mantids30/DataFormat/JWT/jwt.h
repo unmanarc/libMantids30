@@ -5,6 +5,7 @@
 #include <condition_variable>
 #include <ctime>
 #include <Mantids30/DataFormat/JSON/json.h>
+#include <mutex>
 #include <queue>
 #include <set>
 #include <shared_mutex>

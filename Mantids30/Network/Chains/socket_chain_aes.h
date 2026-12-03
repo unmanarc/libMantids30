@@ -146,7 +146,7 @@ private:
         }
         char handShakeIV[16]{};
         char currentIV[16]{};
-        std::mt19937_64 mt19937IV[2]{};
+        std::mt19937_64 mt19937IV[2];
         HandShakeHeader handshake;
         char *aesBlock = nullptr;
         size_t aesBlock_curSize = 0;
