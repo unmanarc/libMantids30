@@ -118,7 +118,9 @@ jobs:
           cmake --install build-shared
           test -f stage/include/Mantids30/Core/Helpers/random.h
           test -f stage/include/Mantids30/Protocol/HTTP/httpv1_server.h
-          export PKG_CONFIG_PATH="$PWD/stage/share/pkgconfig"
+          # Honor GNUInstallDirs across lib, lib64 and multiarch layouts.
+          install_libdir=$(sed -n 's/^CMAKE_INSTALL_LIBDIR:[^=]*=//p' build-shared/CMakeCache.txt)
+          export PKG_CONFIG_PATH="$PWD/stage/$install_libdir/pkgconfig"
           pkg-config --exists Mantids30_Core_Helpers
           pkg-config --exists Mantids30_Protocol_HTTP
           pkg-config --modversion Mantids30_Core_Helpers
@@ -144,4 +146,6 @@ jobs:
                 -DBUILD_SHARED_LIBS=OFF -DCMAKE_INSTALL_PREFIX="$PWD/stage-static"
           cmake --build build-static --parallel "$(nproc)"
           cmake --install build-static
-          test -f stage-static/lib/libMantids30_Core_Helpers.a
+          # Use the configured library directory for the archive check too.
+          install_libdir=$(sed -n 's/^CMAKE_INSTALL_LIBDIR:[^=]*=//p' build-static/CMakeCache.txt)
+          test -f "stage-static/$install_libdir/libMantids30_Core_Helpers.a"
