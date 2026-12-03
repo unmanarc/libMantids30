@@ -4,13 +4,10 @@
 #include <fstream>
 #include <iostream>
 #include <string>
-#include <unistd.h>
 
-#ifdef _WIN32
-#include <Aclapi.h>
-#include <Windows.h>
-#else
+#ifndef _WIN32
 #include <sys/stat.h>
+#include <unistd.h>
 #endif
 
 using namespace Mantids30;
