@@ -28,7 +28,11 @@ jobs:
           sudo mk-build-deps --install --remove \
             --tool 'apt-get -y --no-install-recommends' debian/control
       - name: Build packages
-        run: dpkg-buildpackage -us -uc -b
+        id: build_packages
+        run: |
+          dpkg-buildpackage -us -uc -b
+          # Upload artifacts using an absolute path without parent-directory segments.
+          echo "directory=$(dirname "$GITHUB_WORKSPACE")" >> "$GITHUB_OUTPUT"
       - name: Install and verify packages
         run: |
           sudo apt-get install -y ../libmantids30-3_*.deb ../libmantids30-dev_*.deb
@@ -38,10 +42,10 @@ jobs:
         with:
           name: deb-${{ matrix.os }}
           path: |
-            ../*.deb
-            ../*.ddeb
-            ../*.buildinfo
-            ../*.changes
+            ${{ steps.build_packages.outputs.directory }}/*.deb
+            ${{ steps.build_packages.outputs.directory }}/*.ddeb
+            ${{ steps.build_packages.outputs.directory }}/*.buildinfo
+            ${{ steps.build_packages.outputs.directory }}/*.changes
           if-no-files-found: error
 
   fedora-mingw-rpm:
@@ -60,7 +64,9 @@ jobs:
           package_version=$(rpmspec -q --srpm --qf '%{version}' rpm/mingw-libMantids30.spec)
           package_build_root="$GITHUB_WORKSPACE/build-rpm"
           mkdir -p "$package_build_root/SOURCES"
-          git archive --format=tar.gz --prefix="libMantids30-${package_version}/" \
+          # Trust the mounted checkout for this command despite container ownership differences.
+          git -c safe.directory="$GITHUB_WORKSPACE" archive \
+            --format=tar.gz --prefix="libMantids30-${package_version}/" \
             --output="$package_build_root/SOURCES/libMantids30-${package_version}.tar.gz" HEAD
           rpmbuild -ba --define "_topdir $package_build_root" rpm/mingw-libMantids30.spec
       - uses: actions/upload-artifact@v4
