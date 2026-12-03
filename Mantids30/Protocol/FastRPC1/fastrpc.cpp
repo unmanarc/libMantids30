@@ -3,6 +3,7 @@
 #include <shared_mutex>
 #include <mutex>
 #include <memory>
+#include <limits>
 #include <thread>
 
 using namespace Mantids30::Protocol;
@@ -10,6 +11,7 @@ using namespace Mantids30;
 using Ms = std::chrono::milliseconds;
 using S = std::chrono::seconds;
 
+/** @brief Send periodic pings until the RPC manager finishes. */
 void fastRPCPingerThread(FastRPC1 *obj)
 {
 #ifndef WIN32
@@ -58,6 +60,10 @@ void Mantids30::Protocol::FastRPC1::setQueuePushTimeoutInMS(const uint32_t &valu
 
 bool Mantids30::Protocol::FastRPC1::addMethod(const std::string &methodName, const Mantids30::Protocol::FastRPC1::Method &method)
 {
+    if (method.method == nullptr)
+    {
+        return false;
+    }
     std::unique_lock<std::shared_mutex> lock(m_methodsMutex);
     if (m_methods.find(methodName) == m_methods.end())
     {
@@ -97,7 +103,8 @@ uint32_t Mantids30::Protocol::FastRPC1::getPingInterval() const
 bool Mantids30::Protocol::FastRPC1::waitPingInterval()
 {
     std::unique_lock<std::mutex> lk(m_pingMutex);
-    return m_pingCond.wait_for(lk, S(m_pingIntvl)) == std::cv_status::timeout;
+    // A notification may precede this wait; spurious wakeups must not stop pings.
+    return !m_pingCond.wait_for(lk, S(m_pingIntvl.load()), [this] { return m_finished.load(); });
 }
 
 boost::json::value Mantids30::Protocol::FastRPC1::runLocalRPCMethod(std::string_view methodName, const std::string &connectionKey, const std::string &data, const std::shared_ptr<void> &context, const boost::json::value &payload, bool *found)
@@ -105,9 +112,14 @@ boost::json::value Mantids30::Protocol::FastRPC1::runLocalRPCMethod(std::string_
     boost::json::value r;
     std::shared_lock<std::shared_mutex> lock(m_methodsMutex);
     const std::string mName{methodName};
-    if (m_methods.find(mName) != m_methods.end())
+    const auto method = m_methods.find(mName);
+    if (method != m_methods.end())
     {
-        r = m_methods[mName].method(m_overwriteContext ? m_overwriteContext : m_methods[mName].context, connectionKey, payload, context, data);
+        // Callbacks may register methods or replace the execution context.
+        const Method registeredMethod = method->second;
+        const auto overwriteContext = std::atomic_load(&m_overwriteContext);
+        lock.unlock();
+        r = registeredMethod.method(overwriteContext ? overwriteContext : registeredMethod.context, connectionKey, payload, context, data);
         SET_OK_BOOLEAN(found, true);
     }
     else
@@ -125,17 +137,22 @@ int Mantids30::Protocol::FastRPC1::processAnswer(Mantids30::Protocol::FastRPC1::
     uint64_t requestId;
     uint8_t executionStatus;
     char *payloadBytes;
+    bool readOK;
 
     ////////////////////////////////////////////////////////////
     // READ THE REQUEST ID.
-    requestId = connection->stream->readU<uint64_t>();
-    if (!requestId)
+    requestId = connection->stream->readU<uint64_t>(&readOK);
+    if (!readOK || !requestId)
     {
         return -1;
     }
     ////////////////////////////////////////////////////////////
     // READ IF EXECUTED.
-    executionStatus = connection->stream->readU<uint8_t>();
+    executionStatus = connection->stream->readU<uint8_t>(&readOK);
+    if (!readOK)
+    {
+        return -3;
+    }
 
     // READ THE PAYLOAD...
     payloadBytes = connection->stream->readBlockWAllocEx<uint32_t>(&maxAlloc);
@@ -152,9 +169,16 @@ int Mantids30::Protocol::FastRPC1::processAnswer(Mantids30::Protocol::FastRPC1::
             connection->executionStatus[requestId] = executionStatus;
 
             Mantids30::DataFormat::JSON::Reader reader;
-            bool parsingSuccessful = reader.parse(payloadBytes, connection->answers[requestId]);
+            // Existing peers send empty payloads for queue and execution failures.
+            // Parse all received bytes rather than stopping at an embedded NUL.
+            const bool parsingSuccessful = (maxAlloc == 0 && executionStatus != static_cast<uint8_t>(TaskExecutionStatus::SUCCESS))
+                || reader.parse(std::string_view(payloadBytes, maxAlloc), connection->answers[requestId]);
             if (parsingSuccessful)
             {
+                if (maxAlloc == 0)
+                {
+                    connection->answers[requestId] = nullptr;
+                }
                 // Notify that there is a new answer... everyone have to check if it's for him.
                 connection->cvAnswers.notify_all();
             }
@@ -169,7 +193,8 @@ int Mantids30::Protocol::FastRPC1::processAnswer(Mantids30::Protocol::FastRPC1::
         }
         else
         {
-            eventUnexpectedAnswerReceived(connection, payloadBytes);
+            lk.unlock();
+            eventUnexpectedAnswerReceived(connection, std::string(payloadBytes, maxAlloc));
         }
     }
 
@@ -187,8 +212,8 @@ int Mantids30::Protocol::FastRPC1::processQuery(const std::shared_ptr<Mantids30:
 
     ////////////////////////////////////////////////////////////
     // READ THE REQUEST ID.
-    requestId = stream->readU<uint64_t>();
-    if (!requestId)
+    requestId = stream->readU<uint64_t>(&ok);
+    if (!ok || !requestId)
     {
         return -1;
     }
@@ -220,7 +245,7 @@ int Mantids30::Protocol::FastRPC1::processQuery(const std::shared_ptr<Mantids30:
     params->context = context;
     params->maxMessageSize = m_maxMessageSize;
 
-    bool parsingSuccessful = reader.parse(payloadBytes, params->payload);
+    bool parsingSuccessful = reader.parse(std::string_view(payloadBytes, maxAlloc), params->payload);
     delete[] payloadBytes;
 
     if (!parsingSuccessful)
@@ -231,13 +256,15 @@ int Mantids30::Protocol::FastRPC1::processQuery(const std::shared_ptr<Mantids30:
     }
     else
     {
-        params->done->lock_shared();
+        // The map reference keeps the connection and its socket mutex alive.
+        // Unlike a shared_mutex lock, it may be released by the worker thread.
+        m_connectionsByKeyId.openElement(key);
         if (!m_threadPool->pushTask(executeRPCTask, params, m_queuePushTimeoutInMS, priority, key))
         {
             // Can't push the task in the queue. Null answer.
             eventFullQueueDrop(params.get());
             sendRPCAnswer(params.get(), "", static_cast<uint8_t>(TaskExecutionStatus::ERR_REMOTE_QUEUE_OVERFLOW));
-            params->done->unlock_shared();
+            m_connectionsByKeyId.releaseElement(key);
             //delete params;
         }
     }
@@ -246,12 +273,12 @@ int Mantids30::Protocol::FastRPC1::processQuery(const std::shared_ptr<Mantids30:
 
 std::shared_ptr<void> Mantids30::Protocol::FastRPC1::getOverwriteObject() const
 {
-    return m_overwriteContext;
+    return std::atomic_load(&m_overwriteContext);
 }
 
 void Mantids30::Protocol::FastRPC1::setOverwriteObject(const std::shared_ptr<void> &newOverwriteObject)
 {
-    m_overwriteContext = newOverwriteObject;
+    std::atomic_store(&m_overwriteContext, newOverwriteObject);
 }
 
 uint32_t Mantids30::Protocol::FastRPC1::getRWTimeout() const
@@ -344,20 +371,16 @@ int Mantids30::Protocol::FastRPC1::processConnection(const std::shared_ptr<Manti
         //        connection->lastReceivedData = time(nullptr);
     }
 
-    // Wait until all task are done.
-    mtDone.lock();
-    mtDone.unlock();
-
-    stream->shutdownSocket();
-
     {
-        // Publish termination under the predicate mutex to avoid a lost wakeup.
+        // Wake calls before waiting for workers: a method may itself be awaiting a reply.
         std::unique_lock<std::mutex> lk(connection->mtAnswers);
         connection->terminated = true;
     }
     connection->cvAnswers.notify_all();
 
+    // Wait for both queued methods and remote callers before destroying local mutexes.
     m_connectionsByKeyId.destroyElement(key);
+    stream->shutdownSocket();
 
     return ret;
 }
@@ -370,11 +393,17 @@ void Mantids30::Protocol::FastRPC1::executeRPCTask(const std::shared_ptr<void> &
     boost::json::value r = (static_cast<FastRPC1 *>(params->caller))->runLocalRPCMethod(params->methodName, params->key, params->data, params->context, params->payload, &found);
     std::string output = boost::json::serialize(r);
     sendRPCAnswer(params, output, found ? static_cast<uint8_t>(TaskExecutionStatus::SUCCESS) : static_cast<uint8_t>(TaskExecutionStatus::ERR_METHOD_NOT_FOUND));
-    params->done->unlock_shared();
+    // Release at task completion, since the pool may retain taskData while idle.
+    static_cast<FastRPC1 *>(params->caller)->m_connectionsByKeyId.releaseElement(params->key);
 }
 
 void Mantids30::Protocol::FastRPC1::sendRPCAnswer(Mantids30::Protocol::FastRPC1::ThreadParameters *params, const std::string &answer, uint8_t executionStatus)
 {
+    if (answer.size() > params->maxMessageSize && executionStatus == static_cast<uint8_t>(TaskExecutionStatus::SUCCESS))
+    {
+        // An omitted result must not be advertised as a successful execution.
+        executionStatus = static_cast<uint8_t>(TaskExecutionStatus::ERR_GENERIC);
+    }
     // Send a block.
     params->mtSocket->lock();
     if (params->streamBack->writeU<uint8_t>('A') && // ANSWER
@@ -396,8 +425,22 @@ boost::json::value Mantids30::Protocol::FastRPC1::runRemoteRPCMethod(const std::
     const std::string mMethodName{methodName};
 
     std::string output = boost::json::serialize(payload);
+    const uint32_t maxMessageSize = m_maxMessageSize;
 
-    if (output.size() > m_maxMessageSize)
+    // Match the method-name limit used by readStringEx/writeStringEx<uint8_t>.
+    // Validate before writing any header bytes so the connection remains usable.
+    if (mMethodName.size() > std::numeric_limits<uint8_t>::max() - 1)
+    {
+        if (error)
+        {
+            Mantids30::DataFormat::JSON::setMember(*error, "succeed", false);
+            Mantids30::DataFormat::JSON::setMember(*error, "errorId", 1);
+            Mantids30::DataFormat::JSON::setMember(*error, "errorMessage", "Method name exceeds the Maximum Method Name Size.");
+        }
+        return r;
+    }
+
+    if (output.size() > maxMessageSize)
     {
         if (error)
         {
@@ -441,11 +484,18 @@ boost::json::value Mantids30::Protocol::FastRPC1::runRemoteRPCMethod(const std::
     }
 
     connection->mtSocket->lock();
-    if (connection->stream->writeU<uint8_t>('Q') && // QUERY FOR ANSWER
-        connection->stream->writeU<uint64_t>(requestId) && connection->stream->writeStringEx<uint8_t>(mMethodName) && connection->stream->writeStringEx<uint32_t>(output, m_maxMessageSize))
-    {
-    }
+    const bool sent = connection->stream->writeU<uint8_t>('Q') && // QUERY FOR ANSWER
+        connection->stream->writeU<uint64_t>(requestId) && connection->stream->writeStringEx<uint8_t>(mMethodName)
+        && connection->stream->writeStringEx<uint32_t>(output, maxMessageSize);
     connection->mtSocket->unlock();
+
+    if (!sent)
+    {
+        // Failed writes cannot receive a reply; wake every pending caller promptly.
+        std::unique_lock<std::mutex> lk(connection->mtAnswers);
+        connection->terminated = true;
+        connection->cvAnswers.notify_all();
+    }
 
     // Use one deadline so unrelated answers cannot extend this request's timeout.
     const auto deadline = std::chrono::steady_clock::now() + Ms(m_remoteExecutionTimeoutInMS);
@@ -459,6 +509,7 @@ boost::json::value Mantids30::Protocol::FastRPC1::runRemoteRPCMethod(const std::
             }))
         {
             // break by timeout. (no answer)
+            lk.unlock();
             eventRemoteExecutionTimedOut(connectionKey, mMethodName, payload);
             if (error)
             {
@@ -495,6 +546,9 @@ boost::json::value Mantids30::Protocol::FastRPC1::runRemoteRPCMethod(const std::
                     break;
                 default:
                     Mantids30::DataFormat::JSON::setMember(*error, "succeed", false);
+                    Mantids30::DataFormat::JSON::setMember(*error, "errorId", 99);
+                    Mantids30::DataFormat::JSON::setMember(*error, "errorMessage", "Unknown Error.");
+                    break;
                 }
             }
             break;
@@ -543,9 +597,7 @@ bool Mantids30::Protocol::FastRPC1::runRemoteClose(const std::string &connection
     if ((connection = static_cast<Mantids30::Protocol::FastRPC1::Connection *>(m_connectionsByKeyId.openElement(connectionKey))) != nullptr)
     {
         connection->mtSocket->lock();
-        if (connection->stream->writeU<uint8_t>(0))
-        {
-        }
+        r = connection->stream->writeU<uint8_t>(0);
         connection->mtSocket->unlock();
 
         m_connectionsByKeyId.releaseElement(connectionKey);

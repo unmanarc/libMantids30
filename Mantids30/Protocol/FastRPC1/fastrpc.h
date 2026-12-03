@@ -30,7 +30,7 @@ public:
         /**
          * @brief Function pointer.
          */
-        boost::json::value (*method)(const std::shared_ptr<void> &context, const std::string &key, const boost::json::value &parameters, const std::shared_ptr<void> &cntObj, const std::string &cntData);
+        boost::json::value (*method)(const std::shared_ptr<void> &context, const std::string &key, const boost::json::value &parameters, const std::shared_ptr<void> &cntObj, const std::string &cntData) = nullptr;
         /**
          * @brief obj object to pass
          */
@@ -42,6 +42,7 @@ public:
         std::shared_ptr<Mantids30::Network::Sockets::Socket_Stream> streamBack;
         uint32_t maxMessageSize;
         void *caller=nullptr;
+        // Retained for compatibility; queued task lifetime is managed by connection references.
         std::shared_mutex *done = nullptr;
         std::mutex *mtSocket = nullptr;
         std::string methodName;
@@ -95,6 +96,7 @@ public:
      * @param taskQueues
      */
     FastRPC1(uint32_t threadsCount = 16, uint32_t taskQueues = 24);
+    /** @brief Stop periodic pings and finish thread-pool cleanup. */
     ~FastRPC1();
     /**
      * @brief stop Stop the thread pool.
@@ -185,7 +187,7 @@ public:
     /**
      * @brief runRemoteClose Run Remote Close Method
      * @param connectionKey Connection ID (this class can thread-safe handle multiple connections at time)
-     * @return Answer, or boost::json::value{} if answer is not received or if timed out.
+     * @return true if the close frame was sent, false if the connection is missing or writing failed.
      */
     bool runRemoteClose(const std::string &connectionKey);
 
@@ -204,6 +206,7 @@ public:
 
     //////////////////////////////////////////////////////////
     // For Internal use only:
+    /** @brief Invoke a registered method without holding the method registry lock. */
     boost::json::value runLocalRPCMethod(std::string_view methodName, const std::string &key, const std::string &data, const std::shared_ptr<void> &context, const boost::json::value &payload, bool *found);
 
     void setRemoteExecutionDisconnectedTries(const uint32_t &value);
@@ -246,10 +249,14 @@ protected:
     virtual void eventRemoteExecutionTimedOut(const std::string &connectionKey, const std::string &methodName, const boost::json::value &payload);
 
 private:
+    /** @brief Execute a queued method and release its connection reference. */
     static void executeRPCTask(const std::shared_ptr<void> &taskData);
+    /** @brief Send an answer with its execution status and configured payload limit. */
     static void sendRPCAnswer(Mantids30::Protocol::FastRPC1::ThreadParameters *parameters, const std::string &answer, uint8_t executionStatus);
 
+    /** @brief Read and dispatch a complete answer frame. */
     int processAnswer(Mantids30::Protocol::FastRPC1::Connection *connection);
+    /** @brief Read a query and retain its connection while the queued task executes. */
     int processQuery(const std::shared_ptr<Mantids30::Network::Sockets::Socket_Stream> &stream, const std::string &key, const float &priority, std::shared_mutex *mtDone, std::mutex *mtSocket,
                      const std::shared_ptr<void> &context, const std::string &data);
 
@@ -287,10 +294,10 @@ private:
     std::atomic<bool> m_finished{false};
 
     // Ping-related configuration.
-    // pingIntvl: Interval (in milliseconds) between ping attempts.
-    // rwTimeout: Read/write timeout (in milliseconds) for network operations.
-    uint32_t m_pingIntvl{20};
-    uint32_t m_rwTimeout{40};
+    // pingIntvl: Interval (in seconds) between ping attempts.
+    // rwTimeout: Read/write timeout (in seconds) for network operations.
+    std::atomic<uint32_t> m_pingIntvl{20};
+    std::atomic<uint32_t> m_rwTimeout{40};
 
     // Mutex for synchronizing ping operations.
     std::mutex m_pingMutex;
