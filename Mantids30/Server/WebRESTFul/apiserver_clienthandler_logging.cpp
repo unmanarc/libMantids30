@@ -33,12 +33,13 @@ Mantids30::Protocol::HTTP::APIReturn APIServer_ClientHandler::handleAPIRequestFr
 
 void APIServer_ClientHandler::log(boost::property_tree::ptree &jWebLog)
 {
-    if (logUsername.empty())
+    jWebLog.put("user", logUsername);
+    // Protocol-level rejections can occur before the next application callback.
+    logUsername.clear();
+    if (config->webLog)
     {
-        jWebLog.put("user", logUsername);
+        config->webLog->log(jWebLog);
     }
-
-    config->webLog->log(jWebLog);
 }
 
 void APIServer_ClientHandler::log(LogLevel logLevel, const std::string &module, const uint32_t &outSize, const char *fmtLog, ...)

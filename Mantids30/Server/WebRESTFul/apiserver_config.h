@@ -271,6 +271,7 @@ public:
      * This function sets the path to the document root directory, from which static web
      * resources will be served. It validates the provided path for read access and
      * optionally loads a resources filter configuration if configured to do so.
+     * An empty value clears the configured document root.
      *
      * @param value A string representing the path to the document root directory.
      *

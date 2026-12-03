@@ -37,7 +37,7 @@ using WebSocketEventFunctionType = void (*)(void *context, const std::shared_ptr
 class Endpoint
 {
 public:
-    // Constructor
+    /** @brief Create an endpoint with an empty shared connection registry. */
     Endpoint();
 
     // Security Internal Class
@@ -56,13 +56,19 @@ public:
     WebSocketEventFunctionType sessionEndHandler = nullptr;
 
     // Public Methods:
+    /** @brief Count connections with an authenticated session matching userId. */
     [[nodiscard]] size_t getActiveUserConnectionsCount(std::string_view userId) const;
+    /** @brief Send a JSON message to an existing connection. */
     [[nodiscard]] bool sendJSONToConnectionID(std::string_view sessionId, const boost::json::value &v) const;
+    /** @brief Send a JSON message to the first connection matching userId. */
     [[nodiscard]] bool sendJSONToUser(std::string_view userId, const boost::json::value &v) const;
+    /** @brief Send a JSON message to each connection subscribed to topicId. */
     [[nodiscard]] size_t sendJSONToSubscriptionTopic( std::string_view topicId, const boost::json::value &v) const;
 
     // User Functions:
+    /** @brief Join a topic within the configured limit; repeated joins succeed. */
     [[nodiscard]] bool joinTopicSubscription( std::string_view sessionId,  std::string_view topicId) const;
+    /** @brief Remove a topic; return false if the connection or subscription is absent. */
     [[nodiscard]] bool leaveTopicSubscription( std::string_view sessionId,  std::string_view topicId) const;
 
 private:

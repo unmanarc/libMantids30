@@ -24,6 +24,13 @@ bool APIServerConfig::isDocumentRootPathAccesible() const
 
 bool APIServerConfig::setDocumentRootPath(const std::string &value)
 {
+    // An empty value disables file serving and does not name a filesystem entry.
+    if (value.empty())
+    {
+        m_documentRootPath.clear();
+        return true;
+    }
+
     // Check if the provided path has read access.
     if (access(value.c_str(), R_OK))
     {
@@ -32,13 +39,6 @@ bool APIServerConfig::setDocumentRootPath(const std::string &value)
 
     // Set the local path for resources.
     m_documentRootPath = value;
-
-    // If the provided path is empty, reset the path and return true.
-    if (value.empty())
-    {
-        m_documentRootPath.clear();
-        return true;
-    }
 
     // Resolve the full absolute path and set `documentRootPath` if successful.
     char *cFullPath = realpath(value.c_str(), nullptr);

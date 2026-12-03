@@ -4,6 +4,7 @@
 #include <Mantids30/Protocol/HTTP/httpv1_server.h>
 
 #include <memory>
+#include <thread>
 
 using namespace Mantids30::Server::WebRESTFul;
 using namespace Mantids30;
@@ -12,6 +13,31 @@ APIServerCore::APIServerCore()
 {
     m_multiThreadedAcceptor = std::make_shared<Mantids30::Network::Sockets::Acceptors::MultiThreaded>();
     m_poolThreadedAcceptor = std::make_shared<Mantids30::Network::Sockets::Acceptors::PoolThreaded>();
+}
+
+APIServerCore::~APIServerCore()
+{
+    stopAcceptors();
+}
+
+void APIServerCore::stopAcceptors()
+{
+    // Acceptor threads retain shared ownership until they are explicitly stopped.
+    if (m_multiThreadedAcceptor)
+    {
+        m_multiThreadedAcceptor->stop();
+        m_multiThreadedAcceptor.reset();
+    }
+    if (m_poolThreadedAcceptor)
+    {
+        m_poolThreadedAcceptor->stop();
+        // The worker owns its pool; wait until queued callbacks have finished.
+        while (m_poolThreadedAcceptor->isRunning())
+        {
+            std::this_thread::yield();
+        }
+        m_poolThreadedAcceptor.reset();
+    }
 }
 
 void APIServerCore::setAcceptPoolThreaded(const std::list<std::shared_ptr<Mantids30::Network::Sockets::Socket_Stream>> &listenerSockets, const boost::property_tree::ptree &ptree)
@@ -75,7 +101,10 @@ void APIServerCore::startInBackground()
 void APIServerCore::setWebsocketEndpoints(const std::shared_ptr<Mantids30::Server::WebRESTFul::WebSocket::Endpoints> &newWebsocketEndpoints)
 {
     m_websocketEndpoints = newWebsocketEndpoints;
-    m_websocketEndpoints->config = &(this->config.webSockets);
+    if (m_websocketEndpoints)
+    {
+        m_websocketEndpoints->config = &(this->config.webSockets);
+    }
 }
 
 std::list<std::shared_ptr<Mantids30::Network::Sockets::Socket_Stream>> APIServerCore::getListenerSockets() const
@@ -96,12 +125,18 @@ void APIServerCore::handleConnect(void *context, const std::shared_ptr<Mantids30
     if (sock->isSecure())
     {
         std::shared_ptr<Mantids30::Network::Sockets::Socket_TLS> tlsSock = std::dynamic_pointer_cast<Mantids30::Network::Sockets::Socket_TLS>(sock);
-        tlsCN = tlsSock->getTLSPeerCN();
+        if (tlsSock)
+        {
+            tlsCN = tlsSock->getTLSPeerCN();
+        }
     }
 
     // Use Nagle:
     std::shared_ptr<Mantids30::Network::Sockets::Socket_TCP> tcpSock = std::dynamic_pointer_cast<Mantids30::Network::Sockets::Socket_TCP>(sock);
-    tcpSock->setTcpNoDelayOption(false);
+    if (tcpSock)
+    {
+        tcpSock->setTcpNoDelayOption(false);
+    }
 
     // Prepare the web services handler.
     std::shared_ptr<APIServer_ClientHandler> apiWebServerClientHandler = webserver->createNewAPIServer_ClientHandler(webserver, sock);
@@ -143,7 +178,7 @@ void APIServerCore::handleTimeOut(void *context, const std::shared_ptr<Mantids30
 void APIServerCore::handleConnectionLimit(void *context, const std::shared_ptr<Mantids30::Network::Sockets::Socket_Stream> &s)
 {
     APIServerCore *webserver = static_cast<APIServerCore *>(context);
-    if (webserver->callbacks.onClientAcceptTimeoutOccurred.call(webserver, s))
+    if (webserver->callbacks.onClientConnectionLimitPerIPReached.call(webserver, s))
     {
         s->writeString("HTTP/1.1 503 Service Temporarily Unavailable\r\n");
         s->writeString("Content-Type: text/html; charset=UTF-8\r\n");

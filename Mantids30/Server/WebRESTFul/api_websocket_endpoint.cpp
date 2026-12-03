@@ -16,7 +16,7 @@ size_t Endpoint::getActiveUserConnectionsCount(std::string_view userId) const
         WebSocketConnection *connection = static_cast<WebSocketConnection *>(connectionsByIdMap->openElement(sessionId));
         if (connection)
         {
-            if (connection->sessionInfo->authSession->getUser() == userId)
+            if (connection->sessionInfo && connection->sessionInfo->authSession && connection->sessionInfo->authSession->getUser() == userId)
             {
                 count++;
             }
@@ -46,7 +46,7 @@ bool Endpoint::sendJSONToUser(std::string_view userId, const boost::json::value 
         WebSocketConnection *connection = static_cast<WebSocketConnection *>(connectionsByIdMap->openElement(sessionId));
         if (connection)
         {
-            if (connection->sessionInfo->authSession->getUser() == userId)
+            if (connection->sessionInfo && connection->sessionInfo->authSession && connection->sessionInfo->authSession->getUser() == userId)
             {
                 connection->webSocketHTTPServer->sendWebSocketText(boost::json::serialize(v));
                 connectionsByIdMap->releaseElement(sessionId);
@@ -92,7 +92,13 @@ bool Endpoint::joinTopicSubscription(std::string_view sessionId, std::string_vie
         bool r = true;
         {
             std::unique_lock<std::mutex> lock(connection->subscribedTopicsMutex);
-            if (connection->subscribedTopics.size() < (*config)->maxSubscriptionTopicsPerConnection)
+            const size_t maxTopics = config && *config ? (*config)->maxSubscriptionTopicsPerConnection : Config{}.maxSubscriptionTopicsPerConnection;
+            // Joining an existing topic consumes no additional subscription slot.
+            if (connection->subscribedTopics.count(std::string(topicId)) != 0)
+            {
+                r = true;
+            }
+            else if (connection->subscribedTopics.size() < maxTopics)
             {
                 connection->subscribedTopics.insert(std::string(topicId));
             }
@@ -112,12 +118,13 @@ bool Endpoint::leaveTopicSubscription(std::string_view sessionId, std::string_vi
     WebSocketConnection *connection = static_cast<WebSocketConnection *>(connectionsByIdMap->openElement(std::string(sessionId)));
     if (connection)
     {
+        bool removed;
         {
             std::unique_lock<std::mutex> lock(connection->subscribedTopicsMutex);
-            connection->subscribedTopics.erase(std::string(topicId));
+            removed = connection->subscribedTopics.erase(std::string(topicId)) != 0;
         }
         connectionsByIdMap->releaseElement(std::string(sessionId));
-        return true;
+        return removed;
     }
     return false;
 }

@@ -12,6 +12,11 @@ using namespace std;
 
 Mantids30::Protocol::HTTP::Status::Code ClientHandler::checkWebSocketRequestURI(const std::string &path)
 {
+    if (!m_websocketEndpoints)
+    {
+        return Mantids30::Protocol::HTTP::Status::Code::S_404_NOT_FOUND;
+    }
+
     set<string> currentScopes;
     bool isAdmin = false;
 
@@ -24,6 +29,7 @@ Mantids30::Protocol::HTTP::Status::Code ClientHandler::checkWebSocketRequestURI(
     Mantids30::Server::WebRESTFul::WebSocket::Endpoints::SecurityParameters securityParameters;
     securityParameters.haveJWTAuthCookie = m_isAccessTokenCookieJWTVerified;
     securityParameters.haveJWTAuthHeader = m_isAuthorizationHeaderJWTVerified;
+    securityParameters.haveSession = bool(currentSessionInfo.authSession);
 
     switch (m_websocketEndpoints->checkEndpoint(path, currentScopes, isAdmin, securityParameters))
     {
@@ -47,6 +53,11 @@ Mantids30::Protocol::HTTP::Status::Code ClientHandler::checkWebSocketRequestURI(
 
 void ClientHandler::handleWebSocketEvent(Mantids30::Protocol::HTTP::WebSocket::EventType eventType, const Mantids30::Server::WebRESTFul::WebSocket::Endpoint *currentWebSocketEndpoint)
 {
+    if (!m_websocketEndpoints)
+    {
+        return;
+    }
+
     Mantids30::Server::WebRESTFul::WebSocket::WebSocketParameters inputParameters;
 
     inputParameters.jwtSigner = this->config->jwtSigner;
@@ -54,6 +65,7 @@ void ClientHandler::handleWebSocketEvent(Mantids30::Protocol::HTTP::WebSocket::E
     inputParameters.clientRequest = &clientRequest;
     inputParameters.webSocketSessionId = this->m_webSocketSessionId;
     inputParameters.currentWebSocketEndpoint = currentWebSocketEndpoint;
+    inputParameters.session = currentSessionInfo.authSession;
 
     if (isSessionActive())
     {

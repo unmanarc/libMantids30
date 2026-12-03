@@ -11,6 +11,7 @@ namespace Mantids30::Server::WebRESTFul {
 class HTMLIEngine
 {
 public:
+    /** @brief Process a file or memory resource, expanding includes and JSON tags. */
     static Mantids30::Protocol::HTTP::Status::Code processResourceFile(APIServer_ClientHandler *clientHandler, const std::string &sRealFullPath);
 
 private:
@@ -33,6 +34,7 @@ private:
 
     static void iProcResource_JProcessor(std::string &input, const std::regex &re, const std::string &sRealFullPath, APIServer_ClientHandler *clientHandler, bool useHTMLFrame);
 
+    /** @brief Expand nested includes while detecting cycles and excessive nesting. */
     static void iProcResource_HTMLIEngineInclude(const std::string &sRealFullPath, std::string &fileContent, APIServer_ClientHandler *clientHandler, const boost::regex &exStaticText);
 };
 

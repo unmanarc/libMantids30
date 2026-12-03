@@ -12,6 +12,7 @@ using namespace std;
 
 bool APIServer_ClientHandler::onWebSocketHTTPClientHeadersReceived()
 {
+    logUsername.clear();
     std::string requestURI = clientRequest.getURI();
     bool isAPIURI = false;
 
@@ -41,10 +42,17 @@ bool APIServer_ClientHandler::onWebSocketHTTPClientHeadersReceived()
         return false;
     }
 
-    m_webSocketCurrentEndpoint = m_websocketEndpoints->getWebSocketEndpointByURI(clientRequest.getURI());
+    m_webSocketCurrentEndpoint = m_websocketEndpoints ? m_websocketEndpoints->getWebSocketEndpointByURI(clientRequest.getURI()) : nullptr;
+    if (!m_webSocketCurrentEndpoint)
+    {
+        sessionCleanup();
+        serverResponse.status.setCode(Mantids30::Protocol::HTTP::Status::Code::S_404_NOT_FOUND);
+        return false;
+    }
 
-    size_t userConnectionCount = m_webSocketCurrentEndpoint->getActiveUserConnectionsCount(currentSessionInfo.authSession->getUser());
-    if (userConnectionCount >= config->webSockets.maxConnectionsPerUserPerEndpoint)
+    // Anonymous endpoints have no user identity to count.
+    if (currentSessionInfo.authSession
+        && m_webSocketCurrentEndpoint->getActiveUserConnectionsCount(currentSessionInfo.authSession->getUser()) >= config->webSockets.maxConnectionsPerUserPerEndpoint)
     {
         sessionCleanup();
         serverResponse.status.setCode(Mantids30::Protocol::HTTP::Status::Code::S_429_TOO_MANY_REQUESTS);

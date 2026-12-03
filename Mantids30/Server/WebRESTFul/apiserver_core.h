@@ -71,6 +71,8 @@ public:
     };
 
     APIServerCore();
+    /** @brief Stop acceptors before releasing server configuration. */
+    ~APIServerCore();
 
     void handleVirtualConnection(const std::shared_ptr<Mantids30::Network::Sockets::Socket_Stream_Dummy> &virtualConnection);
 
@@ -111,6 +113,9 @@ public:
     void setWebsocketEndpoints(const std::shared_ptr<Mantids30::Server::WebRESTFul::WebSocket::Endpoints> &newWebsocketEndpoints);
 
 protected:
+    /** @brief Stop listeners and wait for acceptors before destroying endpoint state. */
+    void stopAcceptors();
+
     virtual std::shared_ptr<APIServer_ClientHandler> createNewAPIServer_ClientHandler(APIServerCore *webServer, const std::shared_ptr<Mantids30::Network::Sockets::Socket_Stream> &s) { return nullptr; }
 
     /**

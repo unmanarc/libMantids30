@@ -12,7 +12,8 @@ class Engine : public Mantids30::Server::WebRESTFul::APIServerCore
 {
 public:
     Engine();
-    ~Engine() = default;
+    /** @brief Stop connections before releasing this engine's endpoint registry. */
+    ~Engine();
 
     /**
      * @brief endpointsHandler RESTful endpoints per API Version. (version->endpoint handler)

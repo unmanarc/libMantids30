@@ -10,8 +10,11 @@
 #include <Mantids30/Core/Helpers/crypto.h>
 
 #include <boost/regex.hpp>
+#include <charconv>
 #include <fstream>
+#include <functional>
 #include <regex>
+#include <set>
 
 using namespace Mantids30::Runtime::Logs;
 using namespace Mantids30::Protocol;
@@ -20,16 +23,16 @@ using namespace Mantids30::Server::WebRESTFul;
 using namespace Mantids30;
 using namespace std;
 
-// TODO: documentar los privilegios cargados de un usuario
-// TODO: create a TTL for start =  fileContent.begin(); and end = fileContent.end(); on loops to avoid infinite loops in cross-references...
+// TODO: document the privileges loaded for a user.
 
 string HTMLIEngine::replaceByJVar(const boost::json::value &value, const std::string &scriptVarName, bool useHTMLFrame)
 {
     std::string str = boost::json::serialize(value);
     str.erase(std::remove(str.begin(), str.end(), '\n'), str.end());
 
-    boost::replace_all(str, "<", "\\<");
-    boost::replace_all(str, ">", "\\>");
+    // JSON and JavaScript both recognize Unicode escapes for angle brackets.
+    boost::replace_all(str, "<", "\\u003c");
+    boost::replace_all(str, ">", "\\u003e");
 
     if (!scriptVarName.empty())
     {
@@ -52,6 +55,8 @@ Mantids30::Protocol::HTTP::Status::Code HTMLIEngine::processResourceFile(APIServ
     std::string fileContent;
     bool usingHTMLiHeuristic;
 
+    // Preserve memory-backed input before replacing the response streamer.
+    const auto sourceContent = clientHandler->getResponseContentStreamableObject();
     // the server response will be the default data chunk (remove the current data streamer and put a default one):
     clientHandler->serverResponse.setContentDataStreamer(nullptr,true);
 
@@ -59,7 +64,7 @@ Mantids30::Protocol::HTTP::Status::Code HTMLIEngine::processResourceFile(APIServ
     if (boost::starts_with(sRealFullPath, "MEM:"))
     {
         // Mem-Static resource.
-        fileContent = (static_cast<Mantids30::Core::Memory::Containers::B_MEM *>(clientHandler->getResponseContentStreamableObject().get()))->toStringEx();
+        fileContent = sourceContent->toString();
     }
     else
     {
@@ -293,7 +298,13 @@ boost::json::value HTMLIEngine::procJAPI_Exec(const std::string &sRealFullPath, 
         std::string METHOD_MODE = matches[1];
         std::string VERSION = matches[2];
         std::string FUNCTION_NAME = matches[3];
-        uint32_t xversion = static_cast<uint32_t>(strtoul(VERSION.c_str(), nullptr, 10));
+        uint32_t xversion = 0;
+        const auto parsedVersion = std::from_chars(VERSION.data(), VERSION.data() + VERSION.size(), xversion);
+        if (parsedVersion.ec != std::errc{} || parsedVersion.ptr != VERSION.data() + VERSION.size())
+        {
+            apiReturn.setError(Mantids30::Protocol::HTTP::Status::Code::S_400_BAD_REQUEST, "invalid_api_request", "Invalid API version");
+            return apiReturn.toJSON();
+        }
 
         apiReturn = clientHandler->handleAPIRequestFromFile(sRealFullPath, "/", xversion, METHOD_MODE, FUNCTION_NAME, vars);
     }
@@ -309,8 +320,8 @@ boost::json::value HTMLIEngine::procJAPI_Exec(const std::string &sRealFullPath, 
 std::string HTMLIEngine::procResource_HTMLIEngineJFUNC(const std::string &sRealFullPath, const std::string &scriptVarName, const std::string &functionDef, APIServer_ClientHandler *clientHandler,
                                                        bool useHTMLFrame)
 {
-    // TODO: como revisar que realmente termine en ) y no haya un ) dentro del json
-    std::regex exStaticJsonFunction(R"(([^\(]+)\(([^\)]*)\))");
+    // The last closing parenthesis terminates the call; JSON strings may contain others.
+    std::regex exStaticJsonFunction(R"(([^\(]+)\(([\s\S]*)\))");
 
     std::smatch whatStaticText;
     std::string::const_iterator start = functionDef.begin();
@@ -338,47 +349,62 @@ std::string HTMLIEngine::procResource_HTMLIEngineJFUNC(const std::string &sRealF
 
 void HTMLIEngine::iProcResource_HTMLIEngineInclude(const std::string &sRealFullPath, std::string &fileContent, APIServer_ClientHandler *clientHandler, const boost::regex &exStaticText)
 {
-    // PRECOMPILE _STATIC_TEXT
-    boost::match_flag_type flags = boost::match_default;
-
-    boost::match_results<string::const_iterator> whatStaticText;
-    for (string::const_iterator start = fileContent.begin(), end = fileContent.end(); //
-         boost::regex_search(start, end, whatStaticText, exStaticText, flags);        // FIND REGEXP
-         start = fileContent.begin(), end = fileContent.end())                        // RESET AND RECHECK EVERYTHING
+    // Resolve aliases before tracking the active include chain.
+    const auto canonicalPath = [](const std::string &path)
     {
-        string fulltag = string(whatStaticText[0].first, whatStaticText[0].second);
-        string tag = string(whatStaticText[1].first, whatStaticText[1].second);
-        string includePath = string(whatStaticText[2].first, whatStaticText[2].second);
-        //      string tagClose     = string(whatStaticText[3].first, whatStaticText[3].second);
-
-        // GET THE TAG DATA HERE...
-        // The path is relative to documentRootPath (beware: admits transversal)
-        std::string streamFilePath = clientHandler->config->getDocumentRootPath() + includePath;
-        std::ifstream fileIncludeStream(streamFilePath);
-
-        if (fileIncludeStream.is_open())
+        std::unique_ptr<char, decltype(&free)> resolved(realpath(path.c_str(), nullptr), &free);
+        return resolved ? std::string(resolved.get()) : path;
+    };
+    std::set<std::string> activeIncludes{canonicalPath(sRealFullPath)};
+    std::function<void(std::string &)> expandIncludes;
+    expandIncludes = [&](std::string &input)
+    {
+        size_t pos = 0;
+        boost::match_results<string::const_iterator> match;
+        while (boost::regex_search(input.cbegin() + pos, input.cend(), match, exStaticText))
         {
-            std::string includeFileContent((std::istreambuf_iterator<char>(fileIncludeStream)), std::istreambuf_iterator<char>());
-            if (!tag.empty() && tag.size() > 1 && tag.at(0) == '/')
+            const size_t start = std::distance(input.cbegin(), match[0].first);
+            const size_t length = match.length();
+            const std::string tag(match[1].first, match[1].second);
+            const std::string includePath(match[2].first, match[2].second);
+            const std::string streamFilePath = clientHandler->config->getDocumentRootPath() + includePath;
+            const std::string resolvedPath = canonicalPath(streamFilePath);
+            std::string replacement;
+
+            // Bound deep acyclic chains as well as direct and mutual references.
+            if (activeIncludes.count(resolvedPath) != 0 || activeIncludes.size() >= 64)
             {
-                boost::replace_all(fileContent, fulltag, "<" + tag.substr(1) + ">" + includeFileContent + "</" + tag.substr(1) + ">");
+                replacement = "<!-- HTMLI ENGINE ERROR (RECURSIVE INCLUDE): " + includePath + " -->";
+                clientHandler->log(LogLevel::ERROR, "HTMLI", 2048, "Recursive or excessive include: '%s' in resource '%s'", streamFilePath.c_str(), sRealFullPath.c_str());
             }
             else
             {
-                boost::replace_all(fileContent, fulltag, includeFileContent);
+                std::ifstream fileIncludeStream(streamFilePath);
+                if (fileIncludeStream.is_open())
+                {
+                    replacement.assign(std::istreambuf_iterator<char>(fileIncludeStream), std::istreambuf_iterator<char>());
+                    activeIncludes.insert(resolvedPath);
+                    expandIncludes(replacement);
+                    activeIncludes.erase(resolvedPath);
+
+                    if (tag.size() > 1 && tag.front() == '/')
+                    {
+                        replacement = "<" + tag.substr(1) + ">" + replacement + "</" + tag.substr(1) + ">";
+                    }
+                }
+                else
+                {
+                    replacement = "<!-- HTMLI ENGINE ERROR (FILE NOT FOUND): " + includePath + " -->";
+                    clientHandler->log(LogLevel::ERROR, "HTMLI", 2048, "Included file not found: '%s' in resource '%s'", streamFilePath.c_str(), sRealFullPath.c_str());
+                }
             }
-        }
-        else
-        {
-            boost::replace_all(fileContent, fulltag, "<!-- HTMLI ENGINE ERROR (FILE NOT FOUND): " + includePath + " -->");
 
-            clientHandler->log(LogLevel::ERROR, "HTMLI", 2048, "Included file not found: '%s' in resource '%s'", streamFilePath.c_str(), sRealFullPath.c_str());
+            // Included content was expanded separately; never re-ingest replacements.
+            input.replace(start, length, replacement);
+            pos = start + replacement.size();
         }
-
-        // // Move the start iterator to the beginning (maybe we need to reprocess the whole thing after some modifications)...
-        // start =  fileContent.begin();
-        // end = fileContent.end();
-    }
+    };
+    expandIncludes(fileContent);
 }
 
 // Function to process the HTMLI include tags within the file content
@@ -388,7 +414,7 @@ void HTMLIEngine::procResource_HTMLIEngineInclude(const std::string &sRealFullPa
     boost::regex reIncludeHTML(R"(<!--<\%?include(?<SCRIPT_TAG_NAME>[^\:]*):[ ]*(?<PATH>[^\%]+)[ ]*\%>-->)", boost::regex::icase);
     boost::regex reIncludeJS(R"(//<\%?include(?<SCRIPT_TAG_NAME>[^\:]*):[ ]*(?<PATH>[^\%]+)[ ]*\%>//)", boost::regex::icase);
 
-    if (contentType == "application/javacript")
+    if (contentType == "application/javascript")
     {
         iProcResource_HTMLIEngineInclude(sRealFullPath, fileContent, clientHandler, reIncludeJS);
     }

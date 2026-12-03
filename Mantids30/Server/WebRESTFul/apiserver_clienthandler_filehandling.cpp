@@ -163,6 +163,17 @@ Mantids30::Protocol::HTTP::Status::Code APIServer_ClientHandler::handleRegularFi
         return Mantids30::Protocol::HTTP::Status::Code::S_404_NOT_FOUND;
     }
 
+    // Configuration resources share the regular resolver and resource filters.
+    for (const auto &element : config->getStaticContentElements())
+    {
+        if (!verifyStaticContentExistence(element.first))
+        {
+            StaticContentElement content;
+            content.setData(element.second, 0);
+            addStaticContent(element.first, content);
+        }
+    }
+
     if ((resolveLocalFilePathFromURI2(config->getDocumentRootPath(), config->getOverlappedDirectories(), &fileInfo, ".html")
          || resolveLocalFilePathFromURI2(config->getDocumentRootPath(), config->getOverlappedDirectories(), &fileInfo, "index.html")
          || resolveLocalFilePathFromURI2(config->getDocumentRootPath(), config->getOverlappedDirectories(), &fileInfo, ""))
@@ -265,7 +276,8 @@ Mantids30::Protocol::HTTP::Status::Code APIServer_ClientHandler::handleRegularFi
         }
     }
 
-    if (ret != Mantids30::Protocol::HTTP::Status::Code::S_200_OK)
+    // Filters can accept a file with any successful status, such as 201 or 203.
+    if (static_cast<unsigned>(ret) < 200 || static_cast<unsigned>(ret) >= 300)
     {
         serverResponse.setContentDataStreamer(nullptr);
     }

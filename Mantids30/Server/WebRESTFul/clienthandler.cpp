@@ -49,7 +49,7 @@ Mantids30::Protocol::HTTP::APIReturn ClientHandler::handleAPIRequest(const strin
         requestContext.jwtToken = &jwtToken;
     }
 
-    if (m_endpointsHandler.find(apiVersion) == m_endpointsHandler.end())
+    if (m_endpointsHandler.find(apiVersion) == m_endpointsHandler.end() || !m_endpointsHandler[apiVersion])
     {
         log(LogLevel::WARNING, "restAPI", 2048, "API Version Not Found / Resource Not found {ver=%u, mode=%s, endpoint=%s}", apiVersion, httpMethodMode.c_str(), endpointName.c_str());
         apiReturn.setError(Mantids30::Protocol::HTTP::Status::Code::S_404_NOT_FOUND, "invalid_api_request", "Resource Not Found");
@@ -100,7 +100,7 @@ Mantids30::Protocol::HTTP::APIReturn ClientHandler::handleAPIRequest(const strin
 Mantids30::Protocol::HTTP::APIReturn ClientHandler::handleOptionsRequest(const std::string &baseApiUrl, const uint32_t &apiVersion, const std::string &endpointName)
 {
     Mantids30::Protocol::HTTP::APIReturn apiReturn;
-    if (m_endpointsHandler.find(apiVersion) == m_endpointsHandler.end())
+    if (m_endpointsHandler.find(apiVersion) == m_endpointsHandler.end() || !m_endpointsHandler[apiVersion])
     {
         log(LogLevel::WARNING, "restAPI", 2048, "API Version Not Found / Resource Not found {ver=%u, mode=OPTIONS, endpoint=%s}", apiVersion, endpointName.c_str());
         apiReturn.setError(Mantids30::Protocol::HTTP::Status::Code::S_404_NOT_FOUND, "invalid_options_request", "Resource Not Found");

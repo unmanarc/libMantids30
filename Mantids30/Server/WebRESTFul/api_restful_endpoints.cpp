@@ -165,7 +165,10 @@ Endpoints::HandleResult Endpoints::handleEndpoint(const Mantids30::Protocol::HTT
             if (!requestContext.clientRequest->requestLine.getRequestGETVarsRawString().empty())
             {
                 // Bad parsing... (should be JSON or empty)
-                apiResponse->setError(Mantids30::Protocol::HTTP::Status::Code::S_400_BAD_REQUEST, "invalid_invokation", "Bad Input JSON Parsing during GET");
+                if (apiResponse != nullptr)
+                {
+                    apiResponse->setError(Mantids30::Protocol::HTTP::Status::Code::S_400_BAD_REQUEST, "invalid_invokation", "Bad Input JSON Parsing during GET");
+                }
                 return HandleResult::INTERNAL_ERROR;
             }
             else
@@ -178,7 +181,10 @@ Endpoints::HandleResult Endpoints::handleEndpoint(const Mantids30::Protocol::HTT
             if (requestContext.clientRequest->content.getContainerType() == Mantids30::Protocol::HTTP::Content::ContainerType::JSON)
             {
                 // Bad parsing... (should be parsed as JSON...)
-                apiResponse->setError(Mantids30::Protocol::HTTP::Status::Code::S_400_BAD_REQUEST, "invalid_invokation", "Bad Input JSON Parsing during POST");
+                if (apiResponse != nullptr)
+                {
+                    apiResponse->setError(Mantids30::Protocol::HTTP::Status::Code::S_400_BAD_REQUEST, "invalid_invokation", "Bad Input JSON Parsing during POST");
+                }
                 return HandleResult::INTERNAL_ERROR;
             }
         }

@@ -3,6 +3,14 @@
 
 #include <Mantids30/DataFormat/JSON/json.h>
 #include <Mantids30/Protocol/HTTP/rsp_status.h>
+#include <mutex>
+
+namespace Mantids30::Server::WebRESTFul::WebSocket::Internal {
+
+// Protect the legacy last-checked endpoint without changing Endpoints' object layout.
+static std::mutex endpointSelectionMutex;
+
+}
 
 using namespace Mantids30;
 using namespace Mantids30::Protocol;
@@ -56,11 +64,11 @@ bool Endpoints::invokeHandler(const Mantids30::Server::WebRESTFul::WebSocket::En
 
         boost::json::value jsonContent;
         Mantids30::DataFormat::JSON::Reader charReader;
-        std::vector<char> buf = content->copyToBuffer();
-        if (config->translateWebSocketTextMessagesToJSON
+        // Standalone registries use the same translation default as a server.
+        if (content && (!config || config->translateWebSocketTextMessagesToJSON)
             && (eventType == Mantids30::Protocol::HTTP::WebSocket::EventType::RECEIVED_MESSAGE_TEXT || eventType == Mantids30::Protocol::HTTP::WebSocket::EventType::SESSION_END))
         {
-            if (!charReader.parse(std::string(buf.data(), buf.size()), jsonContent))
+            if (!charReader.parse(content->toStringEx(), jsonContent))
             {
                 // Failed to translate...
             }
@@ -73,6 +81,7 @@ bool Endpoints::invokeHandler(const Mantids30::Server::WebRESTFul::WebSocket::En
 
 Endpoints::HandleResult Endpoints::checkEndpoint(const std::string &endpointPath, const std::set<std::string> &currentScopes, bool isAdmin, const SecurityParameters &securityParameters)
 {
+    std::lock_guard<std::mutex> lock(Internal::endpointSelectionMutex);
     it = m_endpoints.find(endpointPath);
     if (it == m_endpoints.end())
     {
@@ -120,14 +129,23 @@ const Endpoint* Endpoints::getWebSocketEndpointByURI(std::string_view uri) const
 Endpoints::HandleResult Endpoints::handleEvent(const Mantids30::Protocol::HTTP::WebSocket::EventType &eventType, const std::shared_ptr<Mantids30::Core::Memory::Containers::B_Chunks> &content,
                                                Mantids30::Server::WebRESTFul::WebSocket::WebSocketParameters &parameters)
 {
-    if (it == m_endpoints.end())
+    // Each live connection keeps its endpoint, independently of later handshakes.
+    const Endpoint *endpointDef = parameters.currentWebSocketEndpoint;
+    if (!endpointDef)
+    {
+        // Preserve sequential callers that only supply checkEndpoint() selection.
+        std::lock_guard<std::mutex> lock(Internal::endpointSelectionMutex);
+        if (it != m_endpoints.end())
+        {
+            endpointDef = &it->second;
+        }
+    }
+    if (!endpointDef)
     {
         return HandleResult::ENDPOINT_NOT_FOUND;
     }
 
-    const Mantids30::Server::WebRESTFul::WebSocket::Endpoint &endpointDef = it->second;
-
-    if (invokeHandler(endpointDef, eventType, content, parameters))
+    if (invokeHandler(*endpointDef, eventType, content, parameters))
     {
         return HandleResult::SUCCESS;
     }

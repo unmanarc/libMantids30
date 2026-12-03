@@ -11,6 +11,7 @@
 #include <boost/algorithm/string/predicate.hpp>
 #include <boost/lexical_cast.hpp>
 #include <boost/tokenizer.hpp>
+#include <charconv>
 #include <memory>
 #include <optional>
 #include <regex>
@@ -38,6 +39,8 @@ Mantids30::Protocol::HTTP::Status::Code APIServer_ClientHandler::onHTTPClientCon
     Mantids30::Protocol::HTTP::Status::Code ret = Mantids30::Protocol::HTTP::Status::Code::S_404_NOT_FOUND;
     std::string requestURI = clientRequest.getURI();
     bool isAPIURI = false;
+    // Early responses must not reuse the previous keep-alive request's user.
+    logUsername.clear();
 
     if (!config->webServerName.empty())
     {
@@ -100,7 +103,16 @@ Mantids30::Protocol::HTTP::Status::Code APIServer_ClientHandler::onHTTPClientCon
             if (std::regex_match(apiUrlWithoutBase, pathMatch, apiVersionResourcePattern))
             {
                 // It's an API request (with resource).
-                size_t apiVersion = std::stoul(pathMatch[1].str());
+                // API versions use uint32_t throughout dispatch; reject overflow before narrowing.
+                uint32_t apiVersion = 0;
+                const std::string version = pathMatch[1].str();
+                const auto parsedVersion = std::from_chars(version.data(), version.data() + version.size(), apiVersion);
+                if (parsedVersion.ec != std::errc{} || parsedVersion.ptr != version.data() + version.size())
+                {
+                    ret = Mantids30::Protocol::HTTP::Status::Code::S_400_BAD_REQUEST;
+                    isAPIURI = true;
+                    break;
+                }
                 string httpMethodMode = clientRequest.requestLine.getHTTPMethod();
                 string requestOrigin = clientRequest.getOrigin();
                 string requestXAPIKEY = clientRequest.headers.getOptionValueStringByName("x-api-key");

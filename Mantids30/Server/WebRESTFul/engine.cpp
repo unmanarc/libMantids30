@@ -21,7 +21,7 @@ Engine::Engine()
     // This method handler will be used for IAM notification of revoked token...
     RESTfulAPIEndpointFullDefinition jwtRevokeDef;
     jwtRevokeDef.endpointDefinition = &revokeJWT;
-    jwtRevokeDef.security.requiredScopes = {"IAM"};
+    jwtRevokeDef.security.set(Mantids30::Server::WebRESTFul::Security::JWT_HEADER_AUTH, {"IAM"});
     jwtRevokeDef.context = this;
     handler->addEndpoint(Mantids30::Protocol::HTTP::Method::POST, "jwt/revoke", jwtRevokeDef);
     handler->addEndpoint(Mantids30::Protocol::HTTP::Method::PUT, "websockets/topics/subscribe", Mantids30::Server::WebRESTFul::Security::Requirements::JWT_COOKIE_AUTH, {"WSTOPICS"}, this, subscribeToTopic);
@@ -30,75 +30,89 @@ Engine::Engine()
     endpointsHandler[0] = handler;
 }
 
+Engine::~Engine()
+{
+    stopAcceptors();
+}
+
 Mantids30::Protocol::HTTP::APIReturn Engine::revokeJWT(void *context,                                        // Context pointer
                                  const Mantids30::Server::WebRESTFul::RESTful::RequestContext &request,       // Parameters from the RESTful request
                                  Mantids30::Server::WebRESTFul::Sessions::ClientDetails &authClientDetails // Client authentication details
 )
 {
+    // Dynamic authentication does not require a local JWT validator.
+    const auto validator = static_cast<Engine *>(context)->config.jwtValidator;
+    if (!validator)
+    {
+        return {Mantids30::Protocol::HTTP::Status::Code::S_503_SERVICE_UNAVAILABLE, "jwt_validator_unavailable", "JWT validator is not configured"};
+    }
+
     std::string jwtSignature = Mantids30::Core::Helpers::Encoders::decodeFromBase64(Mantids30::DataFormat::JSON::ASSTRING(*request.inputJSON, "signature", ""), true);
     time_t expirationTime = Mantids30::DataFormat::JSON::ASINT64(*request.inputJSON, "expiration", 0);
-    (static_cast<Engine *>(context))->config.jwtValidator->m_revocation.addToRevocationList(jwtSignature, expirationTime);
+    validator->m_revocation.addToRevocationList(jwtSignature, expirationTime);
 
     return {};
 }
 
 Mantids30::Protocol::HTTP::APIReturn Engine::subscribeToTopic(void *context, const Mantids30::Server::WebRESTFul::RESTful::RequestContext &request, Mantids30::Server::WebRESTFul::Sessions::ClientDetails &authClientDetails)
 {
-    // Extraer parámetros de la solicitud
+    // Extract the subscription parameters from the request.
     const std::string_view uri = Mantids30::DataFormat::JSON::ASSTRING(*request.inputJSON, "uri", "");
     const std::string_view webSocketSessionId = Mantids30::DataFormat::JSON::ASSTRING(*request.inputJSON, "webSocketSessionId", "");
     const std::string_view topicId = Mantids30::DataFormat::JSON::ASSTRING(*request.inputJSON, "topicId", "");
 
-    // Validar que se proporcionaron los parámetros necesarios
+    // Check that all required parameters were provided.
     if (uri.empty() || webSocketSessionId.empty() || topicId.empty())
     {
         return {Mantids30::Protocol::HTTP::Status::Code::S_400_BAD_REQUEST, "missing_parameters", "Required parameters (uri, webSocketSessionId, topicId) are missing"};
     }
 
-    // Obtener el endpoint WebSocket
-    const Mantids30::Server::WebRESTFul::WebSocket::Endpoint *endpoint = (static_cast<Engine *>(context))->m_websocketEndpoints->getWebSocketEndpointByURI(uri);
+    // A REST-only server may have no WebSocket registry.
+    const auto endpoints = static_cast<Engine *>(context)->m_websocketEndpoints;
+    const Mantids30::Server::WebRESTFul::WebSocket::Endpoint *endpoint = endpoints ? endpoints->getWebSocketEndpointByURI(uri) : nullptr;
     if (!endpoint)
     {
         return {Mantids30::Protocol::HTTP::Status::Code::S_404_NOT_FOUND, "invalid_uri", "WebSocket endpoint not found"};
     }
 
-    // Intentar unirse al tema de suscripción
+    // Attempt to join the subscription topic.
     if (!endpoint->joinTopicSubscription(webSocketSessionId, topicId))
     {
         return {Mantids30::Protocol::HTTP::Status::Code::S_429_TOO_MANY_REQUESTS, "limits_reached", "Connection limit reached for this topic"};
     }
 
-    // Suscripción exitosa
+    // Subscription succeeded.
     return {};
 }
 
 Mantids30::Protocol::HTTP::APIReturn Engine::unsubscribeFromTopic(void *context, const Mantids30::Server::WebRESTFul::RESTful::RequestContext &request, Mantids30::Server::WebRESTFul::Sessions::ClientDetails &authClientDetails)
 {
-    // Extraer parámetros de la solicitud
+    // Extract the subscription parameters from the request.
     const std::string_view uri = Mantids30::DataFormat::JSON::ASSTRING(*request.inputJSON, "uri", "");
     const std::string_view webSocketSessionId = Mantids30::DataFormat::JSON::ASSTRING(*request.inputJSON, "webSocketSessionId", "");
     const std::string_view topicId = Mantids30::DataFormat::JSON::ASSTRING(*request.inputJSON, "topicId", "");
 
-    // Validar que se proporcionaron los parámetros necesarios
+    // Check that all required parameters were provided.
     if (uri.empty() || webSocketSessionId.empty() || topicId.empty())
     {
         return {Mantids30::Protocol::HTTP::Status::Code::S_400_BAD_REQUEST, "missing_parameters", "Required parameters (uri, webSocketSessionId, topicId) are missing"};
     }
 
-    // Obtener el endpoint WebSocket
-    const Mantids30::Server::WebRESTFul::WebSocket::Endpoint *endpoint = static_cast<Engine *>(context)->m_websocketEndpoints->getWebSocketEndpointByURI(uri);
+    // A REST-only server may have no WebSocket registry.
+    const auto endpoints = static_cast<Engine *>(context)->m_websocketEndpoints;
+    const Mantids30::Server::WebRESTFul::WebSocket::Endpoint *endpoint = endpoints ? endpoints->getWebSocketEndpointByURI(uri) : nullptr;
     if (!endpoint)
     {
         return {Mantids30::Protocol::HTTP::Status::Code::S_404_NOT_FOUND, "invalid_uri", "WebSocket endpoint not found"};
     }
 
-    // Intentar dejar el tema de suscripción
+    // Attempt to leave the subscription topic.
     if (!endpoint->leaveTopicSubscription(webSocketSessionId, topicId))
     {
         return {Mantids30::Protocol::HTTP::Status::Code::S_404_NOT_FOUND, "not_subscribed", "Client is not subscribed to this topic"};
     }
 
-    // Desuscripción exitosa
+    // Unsubscription succeeded.
     return {};
 }
 

@@ -51,7 +51,9 @@ public:
     /**
      * @brief Default constructor for Endpoints.
      */
-    Endpoints() = default;
+    Endpoints()
+        : it(m_endpoints.end())
+    {}
 
     /**
      * @brief Add a new WebSocket endpoint with full definition struct.
@@ -77,6 +79,8 @@ public:
      *
      * @param eventType The type of WebSocket event (EventType::SESSION_START, EventType::MESSAGE_RECEIVED, EventType::SESSION_END).
      * @param parameters The WebSocket parameters.
+     * Use currentWebSocketEndpoint to keep event dispatch attached to a connection.
+     * Without it, dispatch uses the most recent checkEndpoint() selection.
      * @return The error code indicating the result of event handling.
      */
     HandleResult handleEvent(const Mantids30::Protocol::HTTP::WebSocket::EventType &eventType, const std::shared_ptr<Mantids30::Core::Memory::Containers::B_Chunks> &content, Mantids30::Server::WebRESTFul::WebSocket::WebSocketParameters &parameters);
