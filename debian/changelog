@@ -1,0 +1,6 @@
+libmantids30 (3.0.0-1) unstable; urgency=medium
+
+  * Initial packaging for Ubuntu 24.04 and newer.
+  * Include shared libraries, database backends and development files.
+
+ -- Aaron G. Mizrachi P. <dev@unmanarc.com>  Thu, 03 Dec 2026 12:00:00 +0000

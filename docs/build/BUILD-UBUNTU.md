@@ -3,6 +3,9 @@
 Applies to Debian 12/13 and Ubuntu 24.04/26.04 LTS. Ubuntu 24.04, 26.04
 and Debian 12/13 are exercised by CI.
 
+To build installable Ubuntu `.deb` packages with the definitions in `debian/`,
+see [distribution packaging](PACKAGING.md#ubuntu-native-deb-packages).
+
 ## Install dependencies
 
 ```bash

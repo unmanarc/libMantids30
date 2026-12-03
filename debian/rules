@@ -1,0 +1,21 @@
+#!/usr/bin/make -f
+
+# Keep CMake output outside the source tree and use Debian's multiarch paths.
+include /usr/share/dpkg/architecture.mk
+export DEB_BUILD_MAINT_OPTIONS = hardening=+all
+
+%:
+	dh $@ --buildsystem=cmake --builddirectory=build-deb
+
+override_dh_auto_configure:
+	dh_auto_configure -- \
+		-DCMAKE_INSTALL_PREFIX=/usr \
+		-DCMAKE_INSTALL_LIBDIR=lib/$(DEB_HOST_MULTIARCH) \
+		-DBUILD_SHARED_LIBS=ON \
+		-DMANTIDS30_BUILD_TESTS=OFF \
+		-DMANTIDS30_BUILD_DB_MARIADB=ON \
+		-DMANTIDS30_BUILD_DB_POSTGRESQL=ON \
+		-DMANTIDS30_BUILD_DB_SQLITE3=ON
+
+override_dh_missing:
+	dh_missing --fail-missing

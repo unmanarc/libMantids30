@@ -25,6 +25,9 @@ set(CMAKE_WINDOWS_EXPORT_ALL_SYMBOLS YES CACHE BOOL "Export all symbols")
 option(SSLRHEL7 "OpenSSL 1.1 For Red Hat 7.x provided by EPEL" OFF)
 option(BUILD_SHARED_LIBS "Enable building the library as a shared library instead of a static one." ON)
 option(MANTIDS30_BUILD_TESTS "Build Mantids30 integration tests." OFF)
+option(MANTIDS30_BUILD_DB_MARIADB "Build the MariaDB backend when its dependencies are available." ON)
+option(MANTIDS30_BUILD_DB_POSTGRESQL "Build the PostgreSQL backend when its dependencies are available." ON)
+option(MANTIDS30_BUILD_DB_SQLITE3 "Build the SQLite3 backend when its dependencies are available." ON)
 
 ##############################################################################################################################
 
@@ -39,12 +42,8 @@ project(${PROJECT_NAME} VERSION ${SVERSION} DESCRIPTION "Mini-Advanced Network T
 include(GNUInstallDirs)
 ##############################################################################################################################
 
-##############################################################################################################################
-# Clean previous Mantids30 installation directory before installing:
-install(CODE [[
-    message(STATUS "Removing previous Mantids30 installation directory: ${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_INCLUDEDIR}/Mantids30")
-    file(REMOVE_RECURSE "${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_INCLUDEDIR}/Mantids30")
-]])
+# Install individual files without removing an existing installation. Package
+# managers stage files through DESTDIR and manage obsolete headers themselves.
 
 #############################################################################################################################
 # Subprojects:
@@ -76,26 +75,5 @@ endif()
 #############################################################################################################################
 
 
-#############################################################################################################################
-# Update version in spec.:
-
-# File where %define version is located
-set(SPEC_FILE "${CMAKE_SOURCE_DIR}/rpm/build.spec")
-
-# Create a temporary file
-file(WRITE ${CMAKE_BINARY_DIR}/temp_build_spec.txt "")
-
-# Read the original file line by line
-file(STRINGS ${SPEC_FILE} SPEC_LINES)
-
-foreach(LINE ${SPEC_LINES})
-    # Find the line containing %define version and replace it with SVERSION value
-    if("${LINE}" MATCHES "^%define version .*$")
-        file(APPEND ${CMAKE_BINARY_DIR}/temp_build_spec.txt "%define version ${SVERSION}\n")
-    else()
-        file(APPEND ${CMAKE_BINARY_DIR}/temp_build_spec.txt "${LINE}\n")
-    endif()
-endforeach()
-
-# Replace the original file with the temporary one
-file(RENAME ${CMAKE_BINARY_DIR}/temp_build_spec.txt ${SPEC_FILE})
+# Packaging versions are maintained in rpm/*.spec and debian/changelog.
+# Configuration must leave the source tree unchanged for distribution builds.

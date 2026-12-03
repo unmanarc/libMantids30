@@ -91,3 +91,12 @@ stage-*/
 # Runtime artifacts
 *.log
 *.pid
+
+# Debian packaging output
+debian/.debhelper/
+debian/debhelper-build-stamp
+debian/files
+debian/*.debhelper
+debian/*.substvars
+debian/libmantids30-3/
+debian/libmantids30-dev/

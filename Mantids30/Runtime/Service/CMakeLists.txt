@@ -50,6 +50,8 @@ set(Mantids30_LIBRARIES
     Core_Memory
     Core_Threads
     Core_Helpers
+    # Service startup writes through AppLog; Windows DLLs require this link.
+    Runtime_Logs
 )
 
 foreach(LIB ${Mantids30_LIBRARIES})

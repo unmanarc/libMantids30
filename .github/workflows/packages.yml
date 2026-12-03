@@ -1,0 +1,72 @@
+name: Distribution packages
+
+on:
+  push:
+    branches: [master, main]
+    tags: ['v*']
+  pull_request:
+    branches: [master, main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ubuntu-deb:
+    name: Ubuntu DEB (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-26.04]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends devscripts equivs build-essential
+          sudo mk-build-deps --install --remove \
+            --tool 'apt-get -y --no-install-recommends' debian/control
+      - name: Build packages
+        run: dpkg-buildpackage -us -uc -b
+      - name: Install and verify packages
+        run: |
+          sudo apt-get install -y ../libmantids30-3_*.deb ../libmantids30-dev_*.deb
+          pkg-config --modversion Mantids30_Core_Helpers
+          pkg-config --exists Mantids30_DB_SQLite3 Mantids30_DB_PostgreSQL Mantids30_DB_MariaDB
+      - uses: actions/upload-artifact@v4
+        with:
+          name: deb-${{ matrix.os }}
+          path: |
+            ../*.deb
+            ../*.ddeb
+            ../*.buildinfo
+            ../*.changes
+          if-no-files-found: error
+
+  fedora-mingw-rpm:
+    name: Fedora MinGW Win32 RPM
+    runs-on: ubuntu-latest
+    container: fedora:latest
+    steps:
+      - name: Install RPM build tools
+        run: dnf install -y git rpm-build dnf5-plugins
+      - uses: actions/checkout@v4
+      - name: Install build dependencies
+        run: dnf builddep -y rpm/mingw-libMantids30.spec
+      - name: Build packages
+        run: |
+          set -eu
+          package_version=$(rpmspec -q --srpm --qf '%{version}' rpm/mingw-libMantids30.spec)
+          package_build_root="$GITHUB_WORKSPACE/build-rpm"
+          mkdir -p "$package_build_root/SOURCES"
+          git archive --format=tar.gz --prefix="libMantids30-${package_version}/" \
+            --output="$package_build_root/SOURCES/libMantids30-${package_version}.tar.gz" HEAD
+          rpmbuild -ba --define "_topdir $package_build_root" rpm/mingw-libMantids30.spec
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rpm-fedora-mingw32
+          path: |
+            build-rpm/RPMS/**/*.rpm
+            build-rpm/SRPMS/*.rpm
+          if-no-files-found: error
