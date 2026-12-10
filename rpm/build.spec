@@ -40,14 +40,11 @@ BuildRequires:  gcc-c++ >= 8
 # Boost.JSON headers:
 #   RHEL 8: base boost-devel is 1.66 (no JSON); use EPEL's boost1.78-devel.
 #   RHEL 9/10: AppStream boost-devel ships JSON.
-#   Fedora: boost-devel + boost-json-devel.
+#   Fedora: boost-devel includes the JSON headers and CMake configuration.
 BuildRequires:  boost-devel
 BuildRequires:  boost-static
 %if 0%{?rhel} == 8
 BuildRequires:  boost1.78-devel
-%endif
-%if 0%{?fedora}
-BuildRequires:  boost-json-devel
 %endif
 BuildRequires:  openssl-devel
 BuildRequires:  sqlite-devel
@@ -158,6 +155,9 @@ DESTDIR=%{buildroot} %{cmake} --install build
 %files mariadb
 %{_libdir}/libMantids30_DB_MariaDB*
 %changelog
+* Thu Dec 10 2026 Aaron G. Mizrachi P. <dev@unmanarc.com> - 3.0.0
+- Drop nonexistent Fedora boost-json-devel build dependency; boost-devel
+  provides the Boost.JSON headers and development libraries.
 * Mon Nov 9 2026 Aaron G. Mizrachi P. <dev@unmanarc.com> - 3.0.0
 - Fix Boost.JSON package names: boost1.78-devel (EPEL) on RHEL 8, boost-devel
   on RHEL 9/10, boost-json-devel on Fedora

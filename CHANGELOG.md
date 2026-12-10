@@ -12,6 +12,8 @@ The current development series is `3.0.0`, defined by `SVERSION` in
 
 ### Fixed
 
+- Remove the nonexistent Fedora `boost-json-devel` build dependency from the
+  RPM spec and build guide; Boost.JSON development files come from `boost-devel`.
 - Restore GCC 8 / RHEL 8 compatibility for `DOUBLE::fromString` using
   locale-independent floating-point parsing without `std::from_chars`.
 

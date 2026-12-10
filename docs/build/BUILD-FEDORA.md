@@ -10,8 +10,11 @@ For a Fedora RPM containing Windows 32-bit MinGW libraries, see
 ```bash
 sudo dnf groupinstall -y "Development Tools"
 sudo dnf install -y cmake pkgconf-pkg-config git \
-    boost-devel boost-json-devel openssl-devel
+    boost-devel openssl-devel
 ```
+
+`boost-devel` includes the Boost.JSON headers, development libraries and CMake
+configuration. The runtime library is packaged separately as `boost-json`.
 
 Optional database backends:
 
