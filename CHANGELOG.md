@@ -12,6 +12,8 @@ The current development series is `3.0.0`, defined by `SVERSION` in
 
 ### Fixed
 
+- Fix TLS socket compilation with OpenSSL 4 on Fedora 45 while preserving
+  compatibility with earlier OpenSSL versions.
 - Remove the nonexistent Fedora `boost-json-devel` build dependency from the
   RPM spec and build guide; Boost.JSON development files come from `boost-devel`.
 - Restore GCC 8 / RHEL 8 compatibility for `DOUBLE::fromString` using

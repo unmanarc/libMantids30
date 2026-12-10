@@ -431,7 +431,8 @@ string Socket_TLS::getTLSPeerCN() const
         X509 *cert = SSL_get_peer_certificate(m_sslHandler);
         if (cert)
         {
-            X509_NAME *certName = X509_get_subject_name(cert);
+            // Preserve the const qualification returned by OpenSSL 4 and newer.
+            auto *certName = X509_get_subject_name(cert);
             if (certName)
             {
                 X509_NAME_get_text_by_NID(certName, NID_commonName, certCNText, 511);
