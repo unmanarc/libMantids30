@@ -120,8 +120,7 @@ export CC=/opt/rh/devtoolset-9/root/usr/bin/gcc
 export CXX=/opt/rh/devtoolset-9/root/usr/bin/g++
 %{cmake} .. -DCMAKE_VERBOSE_MAKEFILE:BOOL=ON ;       -DCMAKE_INSTALL_PREFIX:PATH=/usr ;       -DBUILD_SHARED_LIBS=ON ;       -DCMAKE_BUILD_TYPE=MinSizeRel ;       -DSSLRHEL7=ON .
 %else
-%{cmake} .. -DCMAKE_VERBOSE_MAKEFILE:BOOL
-=ON ;         -DCMAKE_INSTALL_PREFIX:PATH=/usr ;         -DBUILD_SHARED_LIBS=ON ;         -DCMAKE_BUILD_TYPE=MinSizeRel
+%{cmake} .. -DCMAKE_VERBOSE_MAKEFILE:BOOL=ON ;       -DCMAKE_INSTALL_PREFIX:PATH=/usr ;       -DBUILD_SHARED_LIBS=ON ;       -DCMAKE_BUILD_TYPE=MinSizeRel
 %endif
 make %{?_smp_mflags}
 %clean
