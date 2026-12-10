@@ -39,22 +39,26 @@ BuildRequires:  gcc-c++ >= 8
 # Common build dependencies
 # Boost.JSON headers:
 #   RHEL 8: base boost-devel is 1.66 (no JSON); use EPEL's boost1.78-devel.
-#   RHEL 9/10: AppStream boost-devel ships JSON.
+#   RHEL 9/10: boost-devel ships JSON headers; boost-json ships the shared library.
 #   Fedora: boost-devel includes the JSON headers and CMake configuration.
 BuildRequires:  boost-devel
 BuildRequires:  boost-static
 %if 0%{?rhel} == 8
 BuildRequires:  boost1.78-devel
 %endif
+%if 0%{?rhel} >= 9
+# CMake's imported Boost::json target needs the runtime library during linking.
+BuildRequires:  boost-json
+%endif
 BuildRequires:  openssl-devel
 BuildRequires:  sqlite-devel
 BuildRequires:  postgresql-devel
 BuildRequires:  mariadb-devel
 # Runtime dependencies
-# libboost_json.so ships with the boost runtime on RHEL 9/10, with the
-# boost1.78 runtime on RHEL 8, and in the boost-json subpackage on Fedora.
+# libboost_json.so ships in boost-json on RHEL 9/10 and Fedora, and in the
+# boost1.78 runtime on RHEL 8.
 Requires:       boost
-%if 0%{?fedora}
+%if 0%{?rhel} >= 9 || 0%{?fedora}
 Requires:       boost-json
 %endif
 Requires:       boost-regex
@@ -156,6 +160,8 @@ DESTDIR=%{buildroot} %{cmake} --install build
 %{_libdir}/libMantids30_DB_MariaDB*
 %changelog
 * Thu Dec 10 2026 Aaron G. Mizrachi P. <dev@unmanarc.com> - 3.0.0
+- Require boost-json at build time and runtime on RHEL 9/10 to provide
+  the shared library referenced by Boost::json.
 - Drop nonexistent Fedora boost-json-devel build dependency; boost-devel
   provides the Boost.JSON headers and development libraries.
 * Mon Nov 9 2026 Aaron G. Mizrachi P. <dev@unmanarc.com> - 3.0.0

@@ -39,6 +39,12 @@ For versions 8/9, append `-DBoost_DIR=/usr/lib64/cmake/Boost-1.78.0` to the
 CMake configure command (shared or static). This selects the versioned EPEL
 package, including its `/usr/include/boost1.78` headers.
 
+The native RPM spec (`rpm/build.spec`) uses the distribution's Boost on versions
+9/10. It requires both `boost-devel` (headers and CMake configuration) and
+`boost-json` (the shared library needed during linking). For an existing Rocky 9
+RPM build environment missing `/usr/lib64/libboost_json.so.1.75.0`, install
+`boost-json` inside that environment and rerun the build.
+
 Build and install:
 
 ```bash
@@ -113,6 +119,7 @@ On RHEL 7 use `yum` and add `openssl11-libs` when the library was built with
 | Symptom | Fix |
 |---------|-----|
 | `boost-json` not found | install `boost1.78-devel` (EPEL) on versions 8/9, or `boost-devel` on version 10 |
+| `No rule to make target '/usr/lib64/libboost_json.so.1.75.0'` | install `boost-json` in the Rocky/RHEL 9 RPM build environment |
 | `libcrypto` not found on RHEL 7 | install `openssl11-devel` and configure with `-DSSLRHEL7=ON` |
 | `pkg-config` not found | install `pkgconf-pkg-config` (RHEL 8+) |
 | `cmake: command not found` on RHEL 7 | use `cmake3` from EPEL |

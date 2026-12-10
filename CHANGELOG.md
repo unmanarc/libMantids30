@@ -12,6 +12,8 @@ The current development series is `3.0.0`, defined by `SVERSION` in
 
 ### Fixed
 
+- Declare the `boost-json` build and runtime dependency in the native RPM spec
+  on RHEL/Rocky 9/10 to avoid missing Boost.JSON shared libraries during linking.
 - Fix TLS socket compilation with OpenSSL 4 on Fedora 45 while preserving
   compatibility with earlier OpenSSL versions.
 - Remove the nonexistent Fedora `boost-json-devel` build dependency from the
