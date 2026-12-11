@@ -2,7 +2,9 @@
 #include "socket_stream.h"
 #include <Mantids30/Core/Helpers/callbacks.h>
 #include <memory>
+#ifndef _WIN32
 #include <netinet/in.h>
+#endif
 
 using namespace Mantids30::Network::Sockets;
 using namespace Mantids30;
@@ -35,11 +37,11 @@ void connectionLoopThread(Connector *parent, const shared_ptr<Connector::Config>
 
         if (retries == config->maxRetries || parent->m_stopReconnecting)
         {
-            CALLBACK(config->tcpCallbacks.onMaxRetryLimitReached)(config->context, config);
+            MANTIDS30_CALLBACK(config->tcpCallbacks.onMaxRetryLimitReached, config->context, config);
             break;
         }
 
-        CALLBACK(config->tcpCallbacks.onPreConnectionAttempt)(config->context, config);
+        MANTIDS30_CALLBACK(config->tcpCallbacks.onPreConnectionAttempt, config->context, config);
 
         if (config->useTLS)
         {
@@ -52,7 +54,7 @@ void connectionLoopThread(Connector *parent, const shared_ptr<Connector::Config>
                     if (!tlsSocket->tlsKeys.loadCAFromPEMFile(config->tlsCACertificatePath))
                     {
                         // Error loading Mandatory CA PEM file...
-                        CALLBACK(config->tlsCallbacks.onInvalidCACertificate)(config->context, tlsSocket, config->tlsCACertificatePath);
+                        MANTIDS30_CALLBACK(config->tlsCallbacks.onInvalidCACertificate, config->context, tlsSocket, config->tlsCACertificatePath);
                         cont = false;
                     }
                 }
@@ -64,7 +66,7 @@ void connectionLoopThread(Connector *parent, const shared_ptr<Connector::Config>
                 {
                     if (!tlsSocket->tlsKeys.loadCAFromPEMMemory(config->tlsCustomCACertificateText.c_str()))
                     {
-                        CALLBACK(config->tlsCallbacks.onInvalidCACertificate)(config->context, tlsSocket, config->tlsCACertificatePath);
+                        MANTIDS30_CALLBACK(config->tlsCallbacks.onInvalidCACertificate, config->context, tlsSocket, config->tlsCACertificatePath);
                         cont = false;
                     }
                 }
@@ -72,12 +74,12 @@ void connectionLoopThread(Connector *parent, const shared_ptr<Connector::Config>
                 {
                     if (!tlsSocket->tlsKeys.loadPrivateKeyFromPEMFile(config->tlsPrivateKeyPath.c_str()))
                     {
-                        CALLBACK(config->tlsCallbacks.onInvalidPrivateKey)(config->context, tlsSocket, config->tlsPrivateKeyPath);
+                        MANTIDS30_CALLBACK(config->tlsCallbacks.onInvalidPrivateKey, config->context, tlsSocket, config->tlsPrivateKeyPath);
                         cont = false;
                     }
                     if (!tlsSocket->tlsKeys.loadPublicKeyFromPEMFile(config->tlsCertificatePath.c_str()))
                     {
-                        CALLBACK(config->tlsCallbacks.onInvalidClientCertificate)(config->context, tlsSocket, config->tlsCertificatePath);
+                        MANTIDS30_CALLBACK(config->tlsCallbacks.onInvalidClientCertificate, config->context, tlsSocket, config->tlsCertificatePath);
                         cont = false;
                     }
                 }
@@ -91,7 +93,7 @@ void connectionLoopThread(Connector *parent, const shared_ptr<Connector::Config>
             {
                 retries++;
                 // Error connecting...
-                if (!(CALLBACK_B(config->tcpCallbacks.onConnectionFailure, true)(config->context, clientSocket, config)))
+                if (!MANTIDS30_CALLBACK_B(config->tcpCallbacks.onConnectionFailure, true, config->context, clientSocket, config))
                 {
                     cont = false;
                 }
@@ -101,14 +103,14 @@ void connectionLoopThread(Connector *parent, const shared_ptr<Connector::Config>
                 //retries=0;
 
                 // Connected OK...
-                CALLBACK(config->tcpCallbacks.onConnectionEstablished)(config->context, clientSocket);
+                MANTIDS30_CALLBACK(config->tcpCallbacks.onConnectionEstablished, config->context, clientSocket);
 
                 /*                char remotePair[INET6_ADDRSTRLEN+2];
                 clientSocket->getRemotePair(remotePair);*/
 
                 int i = parent->handleServerConnection(clientSocket);
 
-                CALLBACK(config->tcpCallbacks.onConnectionTerminated)(config->context, clientSocket, config, i);
+                MANTIDS30_CALLBACK(config->tcpCallbacks.onConnectionTerminated, config->context, clientSocket, config, i);
                 cont = false;
 
                 /**

@@ -1,7 +1,7 @@
 #include "listener.h"
 #include "socket_stream.h"
-
 #include <Mantids30/Core/Helpers/callbacks.h>
+
 #include "acceptor_multithreaded.h"
 #include <memory>
 
@@ -12,9 +12,9 @@ using namespace std;
 void Listener::incomingConnection(void *context, const std::shared_ptr<Mantids30::Network::Sockets::Socket_Stream> &socketStream)
 {
     Listener *threadParams = static_cast<Listener *>(context);
-    CALLBACK(threadParams->tcpCallbacks.onClientConnected)(threadParams->listenerContext, socketStream);
+    MANTIDS30_CALLBACK(threadParams->tcpCallbacks.onClientConnected, threadParams->listenerContext, socketStream);
     int connectionStatus = threadParams->handleClientConnection(socketStream);
-    CALLBACK(threadParams->tcpCallbacks.onClientDisconnected)(threadParams->listenerContext, socketStream, connectionStatus);
+    MANTIDS30_CALLBACK(threadParams->tcpCallbacks.onClientDisconnected, threadParams->listenerContext, socketStream, connectionStatus);
 }
 
 bool Listener::startListeningInBackground(const Config &parameters)
@@ -34,19 +34,19 @@ bool Listener::startListeningInBackground(const Config &parameters)
             if (!parameters.tlsCACertificatePath.empty() && !tlsSocket->tlsKeys.loadCAFromPEMFile(parameters.tlsCACertificatePath))
             {
                 // Error loading Optional CA PEM file...
-                CALLBACK(tlsCallbacks.onInvalidCACertificate)(listenerContext, tlsSocket, parameters.tlsCACertificatePath);
+                MANTIDS30_CALLBACK(tlsCallbacks.onInvalidCACertificate, listenerContext, tlsSocket, parameters.tlsCACertificatePath);
                 cont = false;
             }
             if (!parameters.tlsPrivateKeyPath.empty() && !parameters.tlsCertificatePath.empty())
             {
                 if (!tlsSocket->tlsKeys.loadPrivateKeyFromPEMFile(parameters.tlsPrivateKeyPath.c_str()))
                 {
-                    CALLBACK(tlsCallbacks.onInvalidPrivateKey)(listenerContext, tlsSocket, parameters.tlsPrivateKeyPath);
+                    MANTIDS30_CALLBACK(tlsCallbacks.onInvalidPrivateKey, listenerContext, tlsSocket, parameters.tlsPrivateKeyPath);
                     cont = false;
                 }
                 if (!tlsSocket->tlsKeys.loadPublicKeyFromPEMFile(parameters.tlsCertificatePath.c_str()))
                 {
-                    CALLBACK(tlsCallbacks.onInvalidClientCertificate)(listenerContext, tlsSocket, parameters.tlsCertificatePath);
+                    MANTIDS30_CALLBACK(tlsCallbacks.onInvalidClientCertificate, listenerContext, tlsSocket, parameters.tlsCertificatePath);
                     cont = false;
                 }
             }
@@ -57,11 +57,11 @@ bool Listener::startListeningInBackground(const Config &parameters)
 
     if (!cont || !listenerSocket->listenOn(parameters.listenPort, parameters.listenAddr.c_str()))
     {
-        CALLBACK(tcpCallbacks.onListeningFailed)(listenerContext, listenerSocket);
+        MANTIDS30_CALLBACK(tcpCallbacks.onListeningFailed, listenerContext, listenerSocket);
         return false;
     }
 
-    CALLBACK(tcpCallbacks.onListeningSuccess)(listenerContext, listenerSocket);
+    MANTIDS30_CALLBACK(tcpCallbacks.onListeningSuccess, listenerContext, listenerSocket);
 
     // STREAM MANAGER:
     multiThreadedAcceptor->addAcceptorSocket(listenerSocket);

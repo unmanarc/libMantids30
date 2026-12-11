@@ -105,7 +105,7 @@ column unless fully qualified. A dash marks macros; `::` marks the global namesp
 | `AppExec`, `AppSpawn` | `Mantids30::Core::Helpers` | `Core/Helpers/appexec.h` | Process execution and spawning |
 | `safe_cast_or`, `in_range_17` | `::` | `Core/Helpers/safeint.h` | Safe integral conversions |
 | `contains` | `Mantids30::Core::Helpers` | `Core/Helpers/stdmap.h` | Map lookup helper |
-| `CALLBACK`, `CALLBACK_B` | — | `Core/Helpers/callbacks.h` | Callback invocation macros |
+| `MANTIDS30_CALLBACK`, `MANTIDS30_CALLBACK_B` | — | `Core/Helpers/callbacks.h` | Callback invocation macros |
 
 ### Core/Memory
 
