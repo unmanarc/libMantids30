@@ -203,7 +203,7 @@ bool Mantids30::Protocol::HTTP::HTTPv1_Server::resolveLocalFilePathFromURI2(stri
 #ifndef _WIN32
             !access(selectedOverlap.fileSystemRealPath.c_str(), X_OK)
 #else
-            (boost::iends_with(requestedPathInfo.fsPath, ".exe") || boost::iends_with(requestedPathInfo.fsPath, ".bat") || boost::iends_with(requestedPathInfo.fsPath, ".com"))
+            (boost::iends_with(selectedOverlap.fileSystemRealPath, ".exe") || boost::iends_with(selectedOverlap.fileSystemRealPath, ".bat") || boost::iends_with(selectedOverlap.fileSystemRealPath, ".com"))
 #endif
         )
         {
@@ -228,7 +228,7 @@ bool Mantids30::Protocol::HTTP::HTTPv1_Server::resolveLocalFilePathFromURI2(stri
 
                 Mantids30::Protocol::HTTP::Date fileModificationDate;
 #ifdef _WIN32
-                fileModificationDate.setUnixTime(selectedPathInfo.fileStats.st_mtime);
+                fileModificationDate.setUnixTime(selectedOverlap.fileStats.st_mtime);
 #else
                 fileModificationDate.setUnixTime(selectedOverlap.fileStats.st_mtim.tv_sec);
 #endif
