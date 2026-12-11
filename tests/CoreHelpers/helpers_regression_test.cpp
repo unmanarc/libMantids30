@@ -124,6 +124,12 @@ static void testSizes()
 /** @brief Check unsigned overflow and division at signed and unsigned boundaries. */
 static void testArithmetic()
 {
+    // size_t and uint32_t are aliases on Win32 but differ on many 64-bit hosts.
+    static_assert(safe_cast_or<uint32_t>(size_t{42}, 0) == 42);
+    static_assert(safe_cast_or<unsigned int>(std::numeric_limits<unsigned int>::max(), 0U) == std::numeric_limits<unsigned int>::max());
+    static_assert(safe_cast_or<int>(std::numeric_limits<int>::min(), 0) == std::numeric_limits<int>::min());
+    static_assert(safe_cast_or<uint32_t>(-1, 7) == 7);
+    static_assert(safe_cast_or<uint8_t>(256U, 7) == 7);
     require(safe_add(-1.0, -2.0) == -3.0, "Valid negative floating addition rejected");
     require(safe_sub(0.0, 1.0) == -1.0, "Valid negative floating subtraction rejected");
     require(safe_mul(-2.0, 3.0) == -6.0, "Valid negative floating multiplication rejected");

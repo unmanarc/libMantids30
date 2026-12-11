@@ -84,13 +84,14 @@ constexpr bool in_range_17(From value);
  * Performs a safe cast from From to To.
  * If the value is outside the representable range of To, returns default_value.
  * Only supports integral-to-integral conversions.
+ * Identical source and destination types are valid, including aliases that
+ * resolve to the same type on 32-bit platforms.
  */
 template<class To, class From>
 constexpr To safe_cast_or(From value, To default_value)
 {
     static_assert(std::is_integral_v<To>, "To must be an integral type");
     static_assert(std::is_integral_v<From>, "From must be an integral type");
-    static_assert(!std::is_same_v<To, From>, "To and From must be different types");
 
     return in_range_17<To>(value) ? static_cast<To>(value) : default_value;
 }
