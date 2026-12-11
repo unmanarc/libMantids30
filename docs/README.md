@@ -12,7 +12,7 @@
 | [build/BUILD-UBUNTU.md](build/BUILD-UBUNTU.md) | Debian 12/13 and Ubuntu 24.04/26.04 LTS |
 | [build/BUILD-RHEL.md](build/BUILD-RHEL.md) | RHEL 7-10 |
 | [build/BUILD-FEDORA.md](build/BUILD-FEDORA.md) | Fedora with system packages or COPR |
-| [build/BUILD-WIN32.md](build/BUILD-WIN32.md) | Windows with MSYS2 / MinGW64 |
+| [build/BUILD-WIN64.md](build/BUILD-WIN64.md) | Windows with MSYS2 / MinGW64 |
 
 Project level documents:
 

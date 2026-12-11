@@ -4,12 +4,12 @@ The package versions in `rpm/mingw-libMantids30.spec`, `debian/changelog` and
 `SVERSION` in `CMakeLists.txt` must be updated together for a release. The existing
 `rpm/build.spec` is the separate native Linux RPM definition.
 
-## Fedora: Windows 32-bit RPM
+## Fedora: Windows 64-bit RPM
 
-`rpm/mingw-libMantids30.spec` builds `mingw32-libMantids30` using Fedora's i686
-MinGW toolchain. The RPM is installed on Fedora for cross-compilation; its DLLs
+`rpm/mingw-libMantids30.spec` builds only `mingw64-libMantids30` using Fedora's
+x86_64 MinGW64 toolchain. The RPM is installed on Fedora for cross-compilation; its DLLs
 run on Windows. It contains DLLs, import libraries, headers and pkg-config files
-under `/usr/i686-w64-mingw32/sys-root/mingw`.
+under `/usr/x86_64-w64-mingw32/sys-root/mingw`.
 
 Install the RPM build tools and dependencies on Fedora 43 or newer (DNF5):
 
@@ -22,7 +22,7 @@ From a committed source checkout, create the source archive and build:
 
 ```bash
 package_version=3.0.0
-package_build_root=/home/user/Devel/builds/libMantids30-mingw-rpm
+package_build_root=/home/user/Devel/builds/libMantids30-mingw64-rpm
 mkdir -p "$package_build_root/SOURCES"
 git archive --format=tar.gz --prefix="libMantids30-${package_version}/" \
     --output="$package_build_root/SOURCES/libMantids30-${package_version}.tar.gz" HEAD
@@ -33,7 +33,7 @@ Archives contain the selected Git revision, including its packaging definitions;
 commit local changes before using `git archive`. RPMs are written to
 `$package_build_root/RPMS/noarch/` and source RPMs to `$package_build_root/SRPMS/`.
 The `noarch` label describes the Fedora host package; the DLL target is still
-Windows 32-bit. Fedora's MinGW tooling generates DLL dependencies automatically.
+Windows 64-bit. Fedora's MinGW tooling generates DLL dependencies automatically.
 With DNF4 on older Fedora releases, install `dnf-plugins-core` instead of
 `dnf5-plugins` to provide `builddep`.
 
@@ -45,9 +45,9 @@ cannot be tested natively on the Fedora build host, so integration tests are off
 For an unpackaged cross build, use Fedora's wrapper in a separate directory:
 
 ```bash
-mkdir -p /home/user/Devel/builds/libMantids30-win32
-cd /home/user/Devel/builds/libMantids30-win32
-mingw32-cmake /path/to/libMantids30 -DBUILD_SHARED_LIBS=ON \
+mkdir -p /home/user/Devel/builds/libMantids30-win64
+cd /home/user/Devel/builds/libMantids30-win64
+mingw64-cmake /path/to/libMantids30 -DBUILD_SHARED_LIBS=ON \
     -DBoost_USE_STATIC_LIBS=OFF \
     -DMANTIDS30_BUILD_DB_MARIADB=OFF -DMANTIDS30_BUILD_TESTS=OFF
 cmake --build . --parallel
@@ -56,11 +56,11 @@ DESTDIR="$PWD/stage" cmake --install .
 
 Shared Windows builds default to shared Boost libraries unless
 `Boost_USE_STATIC_LIBS` is set explicitly. The RPM recipe selects them explicitly
-because `mingw32-boost` supplies DLL import libraries; the static archives require
+because `mingw64-boost` supplies DLL import libraries; the static archives require
 the separate static package.
 
 The Windows network interface implementation includes GPLv2 code; see the
-license notes in [the Windows build guide](BUILD-WIN32.md).
+license notes in [the Windows build guide](BUILD-WIN64.md).
 
 References: [Fedora MinGW tutorial](https://fedoraproject.org/wiki/MinGW/Tutorial)
 and [MinGW packaging guidelines](https://docs.fedoraproject.org/en-US/packaging-guidelines/MinGW/).

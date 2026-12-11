@@ -137,7 +137,7 @@ Distribution specific instructions:
 - [Debian / Ubuntu](docs/build/BUILD-UBUNTU.md)
 - [RHEL / RHEL Compatible](docs/build/BUILD-RHEL.md)
 - [Fedora](docs/build/BUILD-FEDORA.md)
-- [Windows (MSYS2 / MinGW64)](docs/build/BUILD-WIN32.md)
+- [Windows (MSYS2 / MinGW64)](docs/build/BUILD-WIN64.md)
 
 ---
 
@@ -257,7 +257,7 @@ sudo yum install -y libMantids30-devel
 - [Core classes reference](docs/CLASSES.md) - modules, namespaces and classes
 - Build guides: [Debian/Ubuntu](docs/build/BUILD-UBUNTU.md),
   [RHEL family](docs/build/BUILD-RHEL.md), [Fedora](docs/build/BUILD-FEDORA.md),
-  [Windows](docs/build/BUILD-WIN32.md)
+  [Windows](docs/build/BUILD-WIN64.md)
 
 ---
 

@@ -2,8 +2,8 @@
 
 libMantids30 builds with the MinGW64 toolchain from [MSYS2](https://www.msys2.org/).
 
-For cross-compilation to Windows 32-bit on Fedora and RPM packaging, see
-[distribution packaging](PACKAGING.md#fedora-windows-32-bit-rpm).
+For cross-compilation to Windows 64-bit with MinGW64 on Fedora and RPM packaging, see
+[distribution packaging](PACKAGING.md#fedora-windows-64-bit-rpm).
 
 ## Install the toolchain and dependencies
 

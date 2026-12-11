@@ -2,8 +2,8 @@
 
 Applies to Fedora 40 and newer.
 
-For a Fedora RPM containing Windows 32-bit MinGW libraries, see
-[distribution packaging](PACKAGING.md#fedora-windows-32-bit-rpm).
+For a Fedora RPM containing Windows 64-bit MinGW64 libraries, see
+[distribution packaging](PACKAGING.md#fedora-windows-64-bit-rpm).
 
 ## Install dependencies
 
