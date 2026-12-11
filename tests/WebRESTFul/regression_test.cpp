@@ -139,10 +139,10 @@ std::vector<Case> cases()
         {"nullable_output", []
         {
             Fixture fixture;
-            fixture.add(Method::GET);
+            fixture.add(Method::_GET);
             const std::string line = "GET /resource?not-json HTTP/1.1\r\n";
             require(fixture.request.requestLine.writeIntoSubParser(line.data(), line.size()) == line.size(), "Invalid fixture line");
-            require(fixture.endpoints.handleEndpoint(Method::GET, "resource", fixture.context, {}, false, {}, nullptr)
+            require(fixture.endpoints.handleEndpoint(Method::_GET, "resource", fixture.context, {}, false, {}, nullptr)
                         == Result::INTERNAL_ERROR, "Malformed GET with null output returned the wrong result");
             require(fixture.probe.calls == 0, "Malformed input invoked endpoint");
         }},
@@ -151,7 +151,7 @@ std::vector<Case> cases()
             Engine engine;
             Probe probe;
             engine.endpointsHandler[1] = std::make_shared<Endpoints>();
-            engine.endpointsHandler[1]->addEndpoint(Method::POST, "echo", WebRESTFul::Security::NONE, {}, &probe, Probe::invoke);
+            engine.endpointsHandler[1]->addEndpoint(Method::_POST, "echo", WebRESTFul::Security::NONE, {}, &probe, Probe::invoke);
             for (const std::string &version : std::vector<std::string>{"4294967297", "18446744073709551616", std::string(200, '9')})
             {
                 const auto reply = sendRequest(engine, rawRequest("POST", "/api/v" + version + "/echo", "{}"));
@@ -563,7 +563,7 @@ std::vector<Case> cases()
             Engine engine;
             Probe probe;
             engine.endpointsHandler[1] = std::make_shared<Endpoints>();
-            engine.endpointsHandler[1]->addEndpoint(Method::POST, "echo", WebRESTFul::Security::NONE, {}, &probe, Probe::invoke);
+            engine.endpointsHandler[1]->addEndpoint(Method::_POST, "echo", WebRESTFul::Security::NONE, {}, &probe, Probe::invoke);
             require(engine.config.setDocumentRootPath(files.root.string()), "Cannot set document root");
             engine.config.resourceFilter = std::make_shared<WebRESTFul::ResourcesFilter>();
             WebRESTFul::ResourcesFilter::Filter filter;

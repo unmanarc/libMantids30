@@ -73,13 +73,13 @@ struct Fixture
         request.userAgent = "curl/8.0";
     }
 
-    void add(Method method = Method::POST, WebRESTFul::Security::Requirements security = WebRESTFul::Security::NONE,
+    void add(Method method = Method::_POST, WebRESTFul::Security::Requirements security = WebRESTFul::Security::NONE,
              const std::set<std::string> &scopes = {}, const std::string &path = "resource")
     {
         require(endpoints.addEndpoint(method, path, security, scopes, &probe, Probe::invoke), "Endpoint registration failed");
     }
 
-    Result call(Method method = Method::POST, const std::string &path = "resource",
+    Result call(Method method = Method::_POST, const std::string &path = "resource",
                 const std::set<std::string> &scopes = {}, bool admin = false, WebRESTFul::Security::ReceivedAuth auth = {})
     {
         return endpoints.handleEndpoint(method, path, context, scopes, admin, auth, &response);

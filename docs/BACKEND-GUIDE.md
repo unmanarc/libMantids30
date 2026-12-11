@@ -262,9 +262,9 @@ public:
             return EXIT_FAILURE;
         }
         auto endpoints = std::make_shared<RESTful::Endpoints>();
-        endpoints->addEndpoint(Method::GET, "session", Security::JWT_COOKIE_AUTH, {}, nullptr, &sessionInfo);
-        endpoints->addEndpoint(Method::POST, "items.list", Security::JWT_COOKIE_AUTH, {"stats"}, nullptr, &readItems);
-        endpoints->addEndpoint(Method::POST, "items.add", Security::JWT_COOKIE_AUTH, {"control"}, nullptr, &addItem);
+        endpoints->addEndpoint(Method::_GET, "session", Security::JWT_COOKIE_AUTH, {}, nullptr, &sessionInfo);
+        endpoints->addEndpoint(Method::_POST, "items.list", Security::JWT_COOKIE_AUTH, {"stats"}, nullptr, &readItems);
+        endpoints->addEndpoint(Method::_POST, "items.add", Security::JWT_COOKIE_AUTH, {"control"}, nullptr, &addItem);
         Globals::webServer->config.appName = appName;
         Globals::webServer->config.setSoftwareVersion(0, 1, 0, "development");
         Globals::webServer->endpointsHandler[1] = endpoints;

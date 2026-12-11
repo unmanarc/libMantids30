@@ -23,9 +23,9 @@ Engine::Engine()
     jwtRevokeDef.endpointDefinition = &revokeJWT;
     jwtRevokeDef.security.set(Mantids30::Server::WebRESTFul::Security::JWT_HEADER_AUTH, {"IAM"});
     jwtRevokeDef.context = this;
-    handler->addEndpoint(Mantids30::Protocol::HTTP::Method::POST, "jwt/revoke", jwtRevokeDef);
-    handler->addEndpoint(Mantids30::Protocol::HTTP::Method::PUT, "websockets/topics/subscribe", Mantids30::Server::WebRESTFul::Security::Requirements::JWT_COOKIE_AUTH, {"WSTOPICS"}, this, subscribeToTopic);
-    handler->addEndpoint(Mantids30::Protocol::HTTP::Method::DELETE, "websockets/topics/unsubscribe", Mantids30::Server::WebRESTFul::Security::Requirements::JWT_COOKIE_AUTH, {"WSTOPICS"}, this, unsubscribeFromTopic);
+    handler->addEndpoint(Mantids30::Protocol::HTTP::Method::_POST, "jwt/revoke", jwtRevokeDef);
+    handler->addEndpoint(Mantids30::Protocol::HTTP::Method::_PUT, "websockets/topics/subscribe", Mantids30::Server::WebRESTFul::Security::Requirements::JWT_COOKIE_AUTH, {"WSTOPICS"}, this, subscribeToTopic);
+    handler->addEndpoint(Mantids30::Protocol::HTTP::Method::_DELETE, "websockets/topics/unsubscribe", Mantids30::Server::WebRESTFul::Security::Requirements::JWT_COOKIE_AUTH, {"WSTOPICS"}, this, unsubscribeFromTopic);
 
     endpointsHandler[0] = handler;
 }

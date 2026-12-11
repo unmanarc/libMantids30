@@ -11,54 +11,56 @@ namespace Mantids30::Protocol::HTTP {
      */
 enum class Method : std::uint8_t
 {
-    GET = 0,
-    POST = 1,
-    PUT = 2,
-    DELETE = 3,
-    PATCH = 4,
+    _GET = 0,
+    _POST = 1,
+    _PUT = 2,
+    _DELETE = 3, ///< DELETE verb; avoids the Windows DELETE access-right macro.
+    _PATCH = 4,
     UNKNOWN = 99
 };
 
+/** @brief Convert an endpoint method to its HTTP verb. */
 static std::string MethodToString(Method mode)
 {
     switch (mode)
     {
-    case Method::GET:
+    case Method::_GET:
         return "GET";
-    case Method::POST:
+    case Method::_POST:
         return "POST";
-    case Method::PUT:
+    case Method::_PUT:
         return "PUT";
-    case Method::DELETE:
+    case Method::_DELETE:
         return "DELETE";
-    case Method::PATCH:
+    case Method::_PATCH:
         return "PATCH";
     default:
         return "POST";
     }
 }
 
+/** @brief Parse a supported HTTP verb, returning UNKNOWN for other values. */
 static Method stringToMethod(const std::string &str)
 {
     if (str == "GET")
     {
-        return Method::GET;
+        return Method::_GET;
     }
     else if (str == "PUT")
     {
-        return Method::PUT;
+        return Method::_PUT;
     }
     else if (str == "DELETE")
     {
-        return Method::DELETE;
+        return Method::_DELETE;
     }
     else if (str == "PATCH")
     {
-        return Method::PATCH;
+        return Method::_PATCH;
     }
     else if (str == "POST")
     {
-        return Method::POST;
+        return Method::_POST;
     }
     else
     {

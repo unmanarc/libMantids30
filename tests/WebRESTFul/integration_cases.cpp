@@ -48,7 +48,7 @@ struct Application
         engine.config.jwtValidator->setSharedSecret("webrestful-integration-test-secret");
         engine.config.jwtSigner = engine.config.jwtValidator;
         engine.endpointsHandler[1] = endpoints;
-        for (const auto method : {Method::GET, Method::POST, Method::PUT, Method::PATCH, Method::DELETE})
+        for (const auto method : {Method::_GET, Method::_POST, Method::_PUT, Method::_PATCH, Method::_DELETE})
         {
             add("echo", WebRESTFul::Security::NONE, {}, method);
         }
@@ -57,7 +57,7 @@ struct Application
         add("callback", WebRESTFul::Security::NONE);
     }
 
-    void add(const std::string &path, WebRESTFul::Security::Requirements security, const std::set<std::string> &scopes = {}, Method method = Method::POST)
+    void add(const std::string &path, WebRESTFul::Security::Requirements security, const std::set<std::string> &scopes = {}, Method method = Method::_POST)
     {
         require(endpoints->addEndpoint(method, path, security, scopes, &probe, Probe::invoke), "Cannot register application endpoint");
     }
@@ -276,7 +276,7 @@ std::vector<Case> integrationCases()
                             return APIReturn(*request.inputJSON);
                         }
                     } inputs;
-                    require(app.endpoints->addEndpoint(Method::GET, "echo", WebRESTFul::Security::NONE, {}, &inputs, Inputs::invoke),
+                    require(app.endpoints->addEndpoint(Method::_GET, "echo", WebRESTFul::Security::NONE, {}, &inputs, Inputs::invoke),
                             "Cannot register embedded echo");
                     const std::string body = pageMethod == "POST" ? "tag=body&submit=1" : "";
                     const auto reply = sendRequest(app.engine, rawRequest(pageMethod, "/page.html" + query, body, "",

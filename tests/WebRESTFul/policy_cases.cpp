@@ -218,7 +218,7 @@ std::vector<Case> policyCases(const std::string &suite)
                     Engine engine;
                     Probe probe;
                     auto endpoints = std::make_shared<Endpoints>();
-                    for (const auto method : {Method::GET, Method::POST, Method::PUT, Method::PATCH, Method::DELETE})
+                    for (const auto method : {Method::_GET, Method::_POST, Method::_PUT, Method::_PATCH, Method::_DELETE})
                     {
                         require(endpoints->addEndpoint(method, "echo", WebRESTFul::Security::NONE, {}, &probe, Probe::invoke),
                                 "Cannot register embedded endpoint");
@@ -478,7 +478,7 @@ std::vector<Case> policyCases(const std::string &suite)
                     FilterFile files("[]");
                     Engine engine;
                     auto endpoints = std::make_shared<Endpoints>();
-                    require(endpoints->addEndpoint(Method::POST, "timed", WebRESTFul::Security::NONE, {}, nullptr,
+                    require(endpoints->addEndpoint(Method::_POST, "timed", WebRESTFul::Security::NONE, {}, nullptr,
                         +[](void *, const RequestContext &, WebRESTFul::Sessions::ClientDetails &) -> APIReturn
                         {
                             std::this_thread::sleep_for(std::chrono::milliseconds(5));

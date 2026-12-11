@@ -22,19 +22,19 @@ bool Endpoints::addEndpoint(const Mantids30::Protocol::HTTP::Method &httpMethodT
 {
     switch (httpMethodType)
     {
-    case Mantids30::Protocol::HTTP::Method::GET:
+    case Mantids30::Protocol::HTTP::Method::_GET:
         m_endpointsGET[endpointPath] = apiEndpointFullDefinition;
         break;
-    case Mantids30::Protocol::HTTP::Method::POST:
+    case Mantids30::Protocol::HTTP::Method::_POST:
         m_endpointsPOST[endpointPath] = apiEndpointFullDefinition;
         break;
-    case Mantids30::Protocol::HTTP::Method::PUT:
+    case Mantids30::Protocol::HTTP::Method::_PUT:
         m_endpointsPUT[endpointPath] = apiEndpointFullDefinition;
         break;
-    case Mantids30::Protocol::HTTP::Method::DELETE:
+    case Mantids30::Protocol::HTTP::Method::_DELETE:
         m_endpointsDELETE[endpointPath] = apiEndpointFullDefinition;
         break;
-    case Mantids30::Protocol::HTTP::Method::PATCH:
+    case Mantids30::Protocol::HTTP::Method::_PATCH:
         m_endpointsPATCH[endpointPath] = apiEndpointFullDefinition;
         break;
     default:
@@ -61,35 +61,35 @@ Endpoints::HandleResult Endpoints::handleEndpoint(const Mantids30::Protocol::HTT
 
     switch (httpMethodType)
     {
-    case Mantids30::Protocol::HTTP::Method::GET:
+    case Mantids30::Protocol::HTTP::Method::_GET:
         it = m_endpointsGET.find(endpointPath);
         if (it != m_endpointsGET.end())
         {
             endpointFullDefinition = it->second;
         }
         break;
-    case Mantids30::Protocol::HTTP::Method::POST:
+    case Mantids30::Protocol::HTTP::Method::_POST:
         it = m_endpointsPOST.find(endpointPath);
         if (it != m_endpointsPOST.end())
         {
             endpointFullDefinition = it->second;
         }
         break;
-    case Mantids30::Protocol::HTTP::Method::PUT:
+    case Mantids30::Protocol::HTTP::Method::_PUT:
         it = m_endpointsPUT.find(endpointPath);
         if (it != m_endpointsPUT.end())
         {
             endpointFullDefinition = it->second;
         }
         break;
-    case Mantids30::Protocol::HTTP::Method::DELETE:
+    case Mantids30::Protocol::HTTP::Method::_DELETE:
         it = m_endpointsDELETE.find(endpointPath);
         if (it != m_endpointsDELETE.end())
         {
             endpointFullDefinition = it->second;
         }
         break;
-    case Mantids30::Protocol::HTTP::Method::PATCH:
+    case Mantids30::Protocol::HTTP::Method::_PATCH:
         it = m_endpointsPATCH.find(endpointPath);
         if (it != m_endpointsPATCH.end())
         {
