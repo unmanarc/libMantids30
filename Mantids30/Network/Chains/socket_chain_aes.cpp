@@ -188,7 +188,7 @@ bool Socket_Chain_AES::postAcceptSubInitialization()
     m_readParams.mt19937IV[1].seed(seeds[1]);
 
     // clean the mem...
-    explicit_bzero(vFirstLoad,sizeof(vFirstLoad));
+    OPENSSL_cleanse(vFirstLoad, sizeof(vFirstLoad));
 
     m_initialized = true;
     return true;

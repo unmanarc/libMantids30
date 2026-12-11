@@ -4,6 +4,7 @@
 #include <Mantids30/Core/Helpers/mem.h>
 #include <Mantids30/Network/Sockets/socket_stream.h>
 #include <cstring>
+#include <openssl/crypto.h>
 #include <openssl/evp.h>
 #include <random>
 
@@ -61,8 +62,9 @@ private:
         }
         ~HandShakeHeader()
         {
-            explicit_bzero(IVSeed, sizeof(IVSeed));
-            explicit_bzero(phase2Key, sizeof(phase2Key));
+            // OpenSSL supplies a secure wipe on both Windows and Unix.
+            OPENSSL_cleanse(IVSeed, sizeof(IVSeed));
+            OPENSSL_cleanse(phase2Key, sizeof(phase2Key));
         }
 
         // TOT: 112 bytes initial header.
@@ -77,8 +79,8 @@ private:
         SideParams() = default;
         ~SideParams()
         {
-            explicit_bzero(handShakeIV, sizeof(handShakeIV));
-            explicit_bzero(currentIV, sizeof(currentIV));
+            OPENSSL_cleanse(handShakeIV, sizeof(handShakeIV));
+            OPENSSL_cleanse(currentIV, sizeof(currentIV));
             cleanAESBlock();
         }
         /** @brief Clear the current allocation using its byte count and adopt its replacement. */
@@ -87,7 +89,7 @@ private:
             if (aesBlock != nullptr)
             {
                 // Residual blocks may contain fewer bytes than sizeof(size_t).
-                explicit_bzero(aesBlock, aesBlock_curSize);
+                OPENSSL_cleanse(aesBlock, aesBlock_curSize);
                 delete[] aesBlock;
             }
             aesBlock_curSize = nAesBlock_curSize;

@@ -1,6 +1,6 @@
 #include "websocket_frameheader.h"
+#include <boost/endian/conversion.hpp>
 #include <cstring>
-#include <netinet/in.h>
 #include <optional>
 
 using namespace Mantids30::Protocol::HTTP::WebSocket;
@@ -108,7 +108,7 @@ bool FrameHeader::streamToUpstream()
     if (payloadLenField == 126)
     {
         // 16-bit extended length (network byte order)
-        uint16_t extendedLen = htons(static_cast<uint16_t>(m_payloadLength));
+        uint16_t extendedLen = boost::endian::native_to_big(static_cast<uint16_t>(m_payloadLength));
         if (!m_upStream->writeFullStream(reinterpret_cast<char *>(&extendedLen), 2))
         {
             return false;
@@ -117,7 +117,7 @@ bool FrameHeader::streamToUpstream()
     else if (payloadLenField == 127)
     {
         // 64-bit extended length (network byte order)
-        uint64_t extendedLen = htobe64(m_payloadLength);
+        uint64_t extendedLen = boost::endian::native_to_big(m_payloadLength);
         if (!m_upStream->writeFullStream(reinterpret_cast<char *>(&extendedLen), 8))
         {
             return false;
