@@ -47,6 +47,7 @@ public:
     Socket &operator=(Socket) = delete;
 
 #ifdef _WIN32
+    /** @brief Initialize Winsock and report whether initialization succeeded. */
     static bool win32Init();
 #endif
     ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -337,6 +338,7 @@ public:
     void setDebugOutput(const std::string &newDebugDir);
 
 private:
+    /** @brief Initialize Winsock, leaving the global state false on failure. */
     static void socketSystemInitialization();
     //void initVars();
 
