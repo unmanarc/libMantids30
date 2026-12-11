@@ -38,7 +38,7 @@ jobs:
           sudo apt-get install -y ../libmantids30-3_*.deb ../libmantids30-dev_*.deb
           pkg-config --modversion Mantids30_Core_Helpers
           pkg-config --exists Mantids30_DB_SQLite3 Mantids30_DB_PostgreSQL Mantids30_DB_MariaDB
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: deb-${{ matrix.os }}
           path: |
@@ -69,7 +69,7 @@ jobs:
             --format=tar.gz --prefix="libMantids30-${package_version}/" \
             --output="$package_build_root/SOURCES/libMantids30-${package_version}.tar.gz" HEAD
           rpmbuild -ba --define "_topdir $package_build_root" rpm/mingw-libMantids30.spec
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: rpm-fedora-mingw64
           path: |
