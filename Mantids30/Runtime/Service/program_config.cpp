@@ -4,6 +4,7 @@
 
 #include <boost/property_tree/info_parser.hpp>
 #include <optional>
+#include <unistd.h>
 
 using namespace Mantids30::Runtime::Logs;
 
