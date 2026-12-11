@@ -17,7 +17,7 @@
 #else
 #include "tap-windows.h"
 #include <Mantids30/Core/Memory/w32compat.h>
-#include <Shlobj.h>
+#include <shlobj.h>
 #endif
 
 #include <Mantids30/Core/Helpers/appexec.h>
@@ -28,7 +28,7 @@ using namespace Mantids30::Network::Interfaces;
 NetworkInterfaceConfiguration::NetworkInterfaceConfiguration()
 {
 #ifdef _WIN32
-    adapterIndex = ((DWORD) -1);
+    m_adapterIndex = static_cast<ULONG>(-1);
     m_fd = INVALID_HANDLE_VALUE;
 #endif
 }
@@ -118,62 +118,69 @@ bool NetworkInterfaceConfiguration::apply()
         m_changeMTU = false;
     }
 #else
-    if (changeIPv4Addr)
+    if (m_changeIPv4Addr)
     {
-        ExecutionResult i = Mantids30::Core::Helpers::AppExec::blexec(createNetSHCMD({"interface", "ipv4", "set", "address", std::string("name=" + std::to_string(m_adapterIndex)), "static",
-                                                                                Mantids30::Core::Memory::Abstract::IPV4::_toString(address), Mantids30::Core::Memory::Abstract::IPV4::_toString(netmask)}));
-        if (i.error == 0)
-            changeIPv4Addr = false;
+        Mantids30::Core::Helpers::AppExec::ExecutionResult i = Mantids30::Core::Helpers::AppExec::blexec(createNetSHCMD({"interface", "ipv4", "set", "address", std::string("name=" + std::to_string(m_adapterIndex)), "static",
+                                                                                Mantids30::Core::Memory::Abstract::IPV4::_toString(m_address), Mantids30::Core::Memory::Abstract::IPV4::_toString(m_netmask)}));
+        // Both process creation and the netsh command must succeed.
+        if (i.status == Mantids30::Core::Helpers::AppExec::Status::SUCCESS && i.exitCode == 0)
+        {
+            m_changeIPv4Addr = false;
+        }
         else
         {
-            lastError = "NETSH error changing IPv4 Address";
+            m_lastError = "NETSH error changing IPv4 Address";
             return false;
         }
     }
 
-    if (changeMTU)
+    if (m_changeMTU)
     {
-        ExecutionResult i = Mantids30::Core::Helpers::AppExec::blexec(createNetSHCMD({"interface", "ipv4", "set", "interface", std::to_string(m_adapterIndex), std::string("mtu=" + std::to_string(MTU))}));
-        if (i.error == 0)
-            changeMTU = false;
+        Mantids30::Core::Helpers::AppExec::ExecutionResult i = Mantids30::Core::Helpers::AppExec::blexec(createNetSHCMD({"interface", "ipv4", "set", "interface", std::to_string(m_adapterIndex), std::string("mtu=" + std::to_string(m_MTU))}));
+        if (i.status == Mantids30::Core::Helpers::AppExec::Status::SUCCESS && i.exitCode == 0)
+        {
+            m_changeMTU = false;
+        }
         else
         {
-            lastError = "NETSH error changing MTU boost::json::value";
+            m_lastError = "NETSH error changing MTU";
             return false;
         }
     }
 
-    if (changePromiscMode)
+    if (m_changePromiscMode)
     {
         // TODO:
-        lastError = "WIN32 Prosmic mode not implemented yet";
+        m_lastError = "Windows promiscuous mode not implemented yet";
         return false;
     }
 
-    if (changeState)
+    if (m_changeState)
     {
         if (m_fd != INVALID_HANDLE_VALUE)
         {
-            if (netifType == NetIfType::VIRTUAL_WIN)
+            if (m_netifType == NetIfType::VIRTUAL_WIN)
             {
-                ULONG status = stateUP ? 1 : 0;
+                ULONG status = m_stateUP ? 1 : 0;
 
                 DWORD len;
                 if (DeviceIoControl(m_fd, TAP_WIN_IOCTL_SET_MEDIA_STATUS, &status, sizeof status, &status, sizeof status, &len, NULL) == 0)
                 {
-                    lastError = "Failed to set media status";
+                    m_lastError = "Failed to set media status";
                     return false;
                 }
                 else
-                    changeState = false;
+                {
+                    m_changeState = false;
+                }
             }
             else
             {
                 // TODO:
-                lastError = "WIN32 Phy interface change state not implemented";
+                m_lastError = "WIN32 Phy interface change state not implemented";
                 return false;
             }
-            changeState = false;
+            m_changeState = false;
         }
     }
 
@@ -210,7 +217,9 @@ std::string NetworkInterfaceConfiguration::getNetSHExecPath()
     wchar_t *syspath_ptr = nullptr;
 
     if (SHGetKnownFolderPath(FOLDERID_System, 0, nullptr, &syspath_ptr) != S_OK)
+    {
         return "";
+    }
 
     std::wstring rw(syspath_ptr);
     std::string r(rw.begin(), rw.end());
@@ -227,7 +236,9 @@ std::string NetworkInterfaceConfiguration::getRouteExecPath()
     wchar_t *syspath_ptr = nullptr;
 
     if (SHGetKnownFolderPath(FOLDERID_System, 0, nullptr, &syspath_ptr) != S_OK)
+    {
         return "";
+    }
 
     std::wstring rw(syspath_ptr);
     std::string r(rw.begin(), rw.end());
@@ -305,7 +316,7 @@ bool NetworkInterfaceConfiguration::openInterface(const std::string &_ifaceName)
 #else
 void NetworkInterfaceConfiguration::openTAPW32Interface(HANDLE fd, ULONG adapterIndex)
 {
-    netifType = NetIfType::VIRTUAL_WIN;
+    m_netifType = NetIfType::VIRTUAL_WIN;
     this->m_fd = fd;
     this->m_adapterIndex = adapterIndex;
 }
@@ -335,7 +346,7 @@ int NetworkInterfaceConfiguration::getMTU()
     close(sock2);
     return ifr2.ifr_mtu;
 #else
-    switch (netifType)
+    switch (m_netifType)
     {
     case NetIfType::VIRTUAL_WIN:
     {
@@ -345,7 +356,7 @@ int NetworkInterfaceConfiguration::getMTU()
             DWORD len;
             if (DeviceIoControl(m_fd, TAP_WIN_IOCTL_GET_MTU, &mtu, sizeof(mtu), &mtu, sizeof(mtu), &len, NULL) == 0)
             {
-                lastError = "Failed to obtain interface MTU";
+                m_lastError = "Failed to obtain interface MTU";
                 return 0;
             }
         }
@@ -378,7 +389,7 @@ ethhdr NetworkInterfaceConfiguration::getEthernetAddress()
     }
     memcpy(etherHdrData.h_dest, ifr1x.ifr_hwaddr.sa_data, 6);
 #else
-    switch (netifType)
+    switch (m_netifType)
     {
     case NetIfType::VIRTUAL_WIN:
         if (m_fd != INVALID_HANDLE_VALUE)
@@ -386,8 +397,8 @@ ethhdr NetworkInterfaceConfiguration::getEthernetAddress()
             DWORD len;
             if (DeviceIoControl(m_fd, TAP_WIN_IOCTL_GET_MAC, &(etherHdrData.h_dest), 6, &(etherHdrData.h_dest), 6, &len, NULL) == 0)
             {
-                lastError = "Failed to obtain interface MAC Address";
-                ZeroBStruct(etherHdrData);
+                m_lastError = "Failed to obtain interface MAC Address";
+                etherHdrData = {};
                 break;
             }
         }

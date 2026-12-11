@@ -8,6 +8,8 @@
 #include <linux/if_ether.h>
 #include <netinet/in.h>
 #else
+// Include Winsock before windows.h or headers that include it transitively.
+#include <winsock2.h>
 #include "netheaders-windows.h"
 #include <Mantids30/Core/Helpers/appexec.h>
 #include <vector>
@@ -103,7 +105,9 @@ public:
     [[nodiscard]] NetIfType getNetIfType() const;
 
 #ifdef _WIN32
+    /** @brief Construct arguments for the Windows route executable. */
     [[nodiscard]] static Mantids30::Core::Helpers::AppExec::ExecutionArgs createRouteCMD(const std::vector<std::string> &routecmdopts);
+    /** @brief Construct arguments for the Windows netsh executable. */
     [[nodiscard]] static Mantids30::Core::Helpers::AppExec::ExecutionArgs createNetSHCMD(const std::vector<std::string> &netshcmdopts);
 #endif
 
@@ -114,7 +118,9 @@ private:
 #else
     ULONG m_adapterIndex;
     HANDLE m_fd;
+    /** @brief Locate netsh in the Windows system directory. */
     static std::string getNetSHExecPath();
+    /** @brief Locate route in the Windows system directory. */
     static std::string getRouteExecPath();
 #endif
 

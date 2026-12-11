@@ -60,7 +60,7 @@ bool VirtualNetworkInterface::start(NetworkInterfaceConfiguration *netcfg, const
     // We have the interface handler now...
     if (m_fd != INVALID_HANDLE_VALUE && netcfg)
     {
-        netcfg->openTAPW32Interface(fd, getWinTapAdapterIndex());
+        netcfg->openTAPW32Interface(m_fd, getWinTapAdapterIndex());
         netcfg->setUP(true);
         if (!netcfg->apply())
         {
@@ -142,9 +142,13 @@ void VirtualNetworkInterface::stop()
 {
 #ifdef _WIN32
     if (m_fd == INVALID_HANDLE_VALUE)
+    {
         return;
+    }
     if (CloseHandle(m_fd) == 0)
-        lastError = "Error closing the device.";
+    {
+        m_lastError = "Error closing the device.";
+    }
     m_fd = INVALID_HANDLE_VALUE;
 #else
     if (m_fd >= 0)
@@ -275,10 +279,12 @@ DWORD VirtualNetworkInterface::writePacket(const void *packet, DWORD len)
     DWORD wlen = 0;
     if (WriteFile(m_fd, packet, len, &wlen, &overlapped) == 0)
     {
-        if (GetLastError() == 997) // WSA_IO_PENDING
+        if (GetLastError() == ERROR_IO_PENDING)
+        {
             return len;
+        }
 
-        lastError = "Error during TAP Write: " + std::to_string(GetLastError());
+        m_lastError = "Error during TAP Write: " + std::to_string(GetLastError());
         return 0;
     }
     return wlen;
@@ -294,20 +300,20 @@ int VirtualNetworkInterface::readPacket(void *packet, DWORD len)
     {
         if (GetLastError() != ERROR_IO_PENDING)
         {
-            lastError = "Error - Not I/O Pending: " + std::to_string(GetLastError());
+            m_lastError = "Error - Not I/O Pending: " + std::to_string(GetLastError());
             return -1;
         }
 
         wait_result = WaitForSingleObjectEx(m_overlapped.hEvent, INFINITE, false);
         if (wait_result != WAIT_OBJECT_0)
         {
-            lastError = "Error - Not waiting for object: " + std::to_string(GetLastError());
+            m_lastError = "Error - Not waiting for object: " + std::to_string(GetLastError());
             return -1;
         }
 
         if (!GetOverlappedResult(m_fd, &m_overlapped, &len, true))
         {
-            lastError = "Error - Can't get the read result: " + std::to_string(GetLastError());
+            m_lastError = "Error - Can't get the read result: " + std::to_string(GetLastError());
             return -1;
         }
     }
@@ -317,7 +323,7 @@ int VirtualNetworkInterface::readPacket(void *packet, DWORD len)
         return len;
     }
 
-    lastError = "Error - during read: " + std::to_string(GetLastError());
+    m_lastError = "Error - during read: " + std::to_string(GetLastError());
 
     return -1;
 }

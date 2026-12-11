@@ -38,10 +38,10 @@ void RPCClientApplication::_initvars(int argc, char *argv[], Mantids30::Runtime:
     char folderProgramFiles[MAX_PATH];
     SHGetSpecialFolderPathA(0, folderProgramFiles, CSIDL_PROGRAM_FILES, FALSE);
 
-    //boost::replace_all(defaultConfigDir,"/etc/", "etc/");
-    boost::replace_all(defaultConfigDir, "/", dirSlash);
+    //boost::replace_all(m_defaultConfigDir,"/etc/", "etc/");
+    boost::replace_all(m_defaultConfigDir, "/", dirSlash);
 
-    defaultConfigDir = std::string(folderProgramFiles) + dirSlash + defaultConfigDir;
+    m_defaultConfigDir = std::string(folderProgramFiles) + dirSlash + m_defaultConfigDir;
 #endif
 
     globalArguments->addCommandLineOption("Service Options", 'c', "config-dir", "Configuration directory", m_defaultConfigDir, Mantids30::Core::Memory::Abstract::Var::Type::STRING);
