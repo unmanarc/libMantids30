@@ -1,5 +1,12 @@
 #pragma once
 
+#ifdef _WIN32
+// Winsock provides the address constants and must precede Windows dependencies.
+#include <ws2tcpip.h>
+#else
+#include <netinet/in.h>
+#endif
+
 #include <Mantids30/Core/Memory/parser.h>
 #include <Mantids30/DataFormat/JSON/streamable_json.h>
 #include <Mantids30/Core/Memory/streamable_string.h>
@@ -8,7 +15,6 @@
 
 #include <cstdio>
 #include <memory>
-#include <netinet/in.h>
 #include <string>
 
 #include "common_content.h"
@@ -359,7 +365,7 @@ public:
             val.secure = true;
             val.httpOnly = true;
             val.maxAge = uMaxAge;
-            val.sameSitePolicy = Mantids30::Protocol::HTTP::Headers::Cookie::SameSitePolicy::STRICT;
+            val.sameSitePolicy = Mantids30::Protocol::HTTP::Headers::Cookie::SameSitePolicy::STRICT_MODE;
             setCookie(cookieName, val);
         }
 

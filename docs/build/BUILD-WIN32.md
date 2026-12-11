@@ -52,6 +52,25 @@ your preferred installation prefix.
 
 ## Notes
 
+- Callback helpers use `MANTIDS30_CALLBACK(callback, args...)` and
+  `MANTIDS30_CALLBACK_B(callback, fallback, args...)`. The project prefix keeps
+  the Windows `CALLBACK` calling convention macro available.
+- Error log messages use `LogLevel::ERR` (numeric value `0x4`). Replace existing
+  `LogLevel::ERROR` and `Logs::ERROR` references with `ERR`; the old name conflicts
+  with the Windows `ERROR` macro. WebSocket content validation likewise uses
+  `FrameContent::ValidationResult::ERR` instead of `ValidationResult::ERROR`.
+- Cookie policies use `Cookie::SameSitePolicy::STRICT_MODE` instead of `STRICT`,
+  which also conflicts with a Windows macro. Its numeric value remains `2`, and
+  the serialized HTTP attribute remains `SameSite=Strict`.
+- HTTP endpoint methods use `Method::_GET`, `Method::_POST`, `Method::_PUT`,
+  `Method::_DELETE` and `Method::_PATCH`. The consistent prefix avoids the Windows
+  `DELETE` access-right macro. Numeric values and HTTP verb strings are preserved.
+- SQLite journal deletion uses `SQLConnector_SQLite3::PragmaJournalMode::DELETE_MODE`
+  instead of `DELETE`. Empty JSON expression operands use
+  `AtomicExpressionSide::Type::VOID_VALUE` instead of `VOID`. These names avoid
+  Windows macros and preserve their numeric values and behavior.
+- Shared Windows builds select shared Boost libraries by default. Set
+  `Boost_USE_STATIC_LIBS` explicitly to override the dependency linkage.
 - `CMAKE_WINDOWS_EXPORT_ALL_SYMBOLS` is enabled by the top level `CMakeLists.txt`, so no
   `.def` files are required.
 - The `Network/Interfaces` component uses `tap-windows.h` and is therefore licensed under

@@ -16,7 +16,7 @@ bool AtomicExpressionSide::determineExpressionType()
 {
     if (m_expr.empty())
     {
-        m_type = Type::VOID;
+        m_type = Type::VOID_VALUE;
     }
     else if (m_expr.at(0) == '$')
     {
@@ -133,7 +133,7 @@ set<string> AtomicExpressionSide::resolveValueSet(const boost::json::value &v, b
         {
             return {m_expr};
         }
-    case Type::VOID:
+    case Type::VOID_VALUE:
     case Type::UNDEFINED:
     default:
         return {};

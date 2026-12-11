@@ -46,7 +46,7 @@ std::string Cookie::toSetCookieString(const std::string &cookieName) const
     case SameSitePolicy::NONE:
         opts += "SameSite=None; ";
         break;
-    case SameSitePolicy::STRICT:
+    case SameSitePolicy::STRICT_MODE:
         opts += "SameSite=Strict; ";
         break;
     case SameSitePolicy::LAX:
@@ -115,7 +115,7 @@ void Cookie::fromSetCookieString(const std::string &setCookieValue, string *cook
                 }
                 else if (boost::iequals(var.second, "STRICT"))
                 {
-                    sameSitePolicy = SameSitePolicy::STRICT;
+                    sameSitePolicy = SameSitePolicy::STRICT_MODE;
                 }
                 else
                 {

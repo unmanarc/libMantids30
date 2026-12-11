@@ -71,7 +71,7 @@ bool SQLConnector_SQLite3::setPragmaJournalMode(const PragmaJournalMode &mode)
         return qExecuteEx("PRAGMA journal_mode = PERSIST;");
     case PragmaJournalMode::TRUNCATE:
         return qExecuteEx("PRAGMA journal_mode = TRUNCATE;");
-    case PragmaJournalMode::DELETE:
+    case PragmaJournalMode::DELETE_MODE:
         return qExecuteEx("PRAGMA journal_mode = DELETE;");
     }
     return false;

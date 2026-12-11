@@ -11,12 +11,13 @@ namespace Mantids30::Protocol::HTTP::WebSocket {
 class FrameContent : public Mantids30::Core::Memory::Streams::SubParser
 {
 public:
+    /** @brief Validation outcome for an accumulated WebSocket message. */
     enum class ValidationResult : uint8_t
     {
         SUCCESS,
         INVALID_UTF8,
         INCOMPLETE_UTF8,
-        ERROR
+        ERR ///< Content processing failed; avoids the Windows ERROR macro.
     };
 
     FrameContent();

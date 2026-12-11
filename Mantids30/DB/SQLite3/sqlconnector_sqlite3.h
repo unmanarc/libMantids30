@@ -17,6 +17,7 @@ public:
         EXTRA = 3
     };
 
+    /** @brief SQLite journal modes with names compatible with Windows headers. */
     enum class PragmaJournalMode : uint8_t
     {
         OFF,
@@ -24,7 +25,7 @@ public:
         MEMORY,
         PERSIST,
         TRUNCATE,
-        DELETE
+        DELETE_MODE ///< Delete the journal; avoids the Windows DELETE macro.
     };
 
     SQLConnector_SQLite3() = default;

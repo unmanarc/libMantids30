@@ -13,12 +13,13 @@ namespace Mantids30::Scripting::JSONExprEval {
 class AtomicExpressionSide
 {
 public:
+    /** @brief Operand categories, using names compatible with Windows headers. */
     enum class Type : uint8_t
     {
         NUMERIC,
         STATIC_STRING,
         JSONPATH,
-        VOID,
+        VOID_VALUE, ///< Empty operand; avoids the Windows VOID macro.
         UNDEFINED
     };
 

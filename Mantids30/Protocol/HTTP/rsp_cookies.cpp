@@ -90,7 +90,7 @@ void Cookies_ServerSide::addClearSecureCookie(const std::string &cookieName, con
 
     c.deleteCookie();
 
-    c.sameSitePolicy = Mantids30::Protocol::HTTP::Headers::Cookie::SameSitePolicy::STRICT;
+    c.sameSitePolicy = Mantids30::Protocol::HTTP::Headers::Cookie::SameSitePolicy::STRICT_MODE;
 
     if (m_cookiesMap.find(cookieName) != m_cookiesMap.end())
     {

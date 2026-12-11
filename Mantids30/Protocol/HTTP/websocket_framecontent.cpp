@@ -67,7 +67,7 @@ Mantids30::Core::Memory::Streams::SubParser::ParseResult FrameContent::parse()
     // Apply the message limit across all continuation frames before appending.
     if (m_content->size() > m_maxContentSize || buffer->size() > m_maxContentSize - m_content->size())
     {
-        m_lastValidationResult = ValidationResult::ERROR;
+        m_lastValidationResult = ValidationResult::ERR;
         return ParseResult::PARSE_ERROR;
     }
 

@@ -17,7 +17,7 @@ public:
     {
         NONE = 0,
         LAX = 1,
-        STRICT = 2
+        STRICT_MODE = 2 ///< Strict policy; avoids the Windows STRICT macro.
     };
 
     /**
@@ -103,7 +103,7 @@ public:
     /**
      * @brief The SameSite policy of the cookie.
      */
-    SameSitePolicy sameSitePolicy = SameSitePolicy::STRICT;
+    SameSitePolicy sameSitePolicy = SameSitePolicy::STRICT_MODE;
 
 private:
     std::pair<std::string, std::string> getVarNameAndValue(const std::string &var);
