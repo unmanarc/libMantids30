@@ -1,5 +1,8 @@
 #pragma once
 
+// Load the HTTP Winsock dependency before JWT and session Windows dependencies.
+#include <Mantids30/Protocol/HTTP/httpv1_base.h>
+
 #include "endpoints_options.h"
 
 #include "security.h"
@@ -8,7 +11,6 @@
 #include <Mantids30/DataFormat/JSON/json.h>
 #include <Mantids30/DataFormat/JSON/streamable_json.h>
 #include <Mantids30/Protocol/HTTP/api_return.h>
-#include <Mantids30/Protocol/HTTP/httpv1_base.h>
 #include <Mantids30/Protocol/HTTP/httpv1_server.h>
 #include <Mantids30/Protocol/HTTP/methods.h>
 #include <Mantids30/Protocol/HTTP/rsp_status.h>
