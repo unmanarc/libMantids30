@@ -206,7 +206,7 @@ void ExecPool::logProblem(Error error, const char *context, const char *detail, 
     }
     const auto level = error == Error::NOT_RUNNING || error == Error::QUEUE_FULL || error == Error::TIMEOUT ||
         error == Error::INVALID_INPUT || error == Error::INPUT_TOO_LONG || error == Error::ALREADY_EXECUTED
-        ? Logs::WARNING : Logs::ERROR;
+        ? Logs::WARNING : Logs::ERR;
     try
     {
         // AppLog serializes concurrent writers. Fixed format strings keep diagnostic

@@ -4,13 +4,14 @@
 
 namespace Mantids30::Runtime::Logs {
 
+/** @brief Log severity values shared by application and RPC loggers. */
 enum LogLevel : uint8_t
 {
     ALL = 0x0,
     INFO = 0x1,
     WARNING = 0x2,
     CRITICAL = 0x3,
-    ERROR = 0x4,
+    ERR = 0x4, ///< Error severity; avoids the Windows ERROR macro.
     DEBUG = 0x5,
     DEBUG1 = 0x6,
     SECURITY_ALERT = 0x7

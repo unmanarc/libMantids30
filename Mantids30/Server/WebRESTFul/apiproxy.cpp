@@ -67,7 +67,7 @@ Mantids30::Protocol::HTTP::Status::Code Mantids30::Server::WebRESTFul::APIProxy(
 
     if (proxyParameters == nullptr)
     {
-        doLog(__func__, LogLevel::ERROR, "Undefined API Proxy Object for %s %s.", request != nullptr ? request->requestLine.getHTTPMethod().c_str() : "???",
+        doLog(__func__, LogLevel::ERR, "Undefined API Proxy Object for %s %s.", request != nullptr ? request->requestLine.getHTTPMethod().c_str() : "???",
               request != nullptr ? request->getURI().c_str() : "???");
         throw std::runtime_error("Undefined API Proxy Object.");
         return Mantids30::Protocol::HTTP::Status::Code::S_500_INTERNAL_SERVER_ERROR;
@@ -90,7 +90,7 @@ Mantids30::Protocol::HTTP::Status::Code Mantids30::Server::WebRESTFul::APIProxy(
             {
                 if (!socket->tlsKeys.loadCAFromPEMFile(proxyParameters->privateCAPath))
                 {
-                    doLog(__func__, LogLevel::ERROR, "Failed to load private CA from '%s' for upstream %s:%u.", proxyParameters->privateCAPath.c_str(), proxyParameters->remoteHost.c_str(),
+                    doLog(__func__, LogLevel::ERR, "Failed to load private CA from '%s' for upstream %s:%u.", proxyParameters->privateCAPath.c_str(), proxyParameters->remoteHost.c_str(),
                           static_cast<unsigned int>(proxyParameters->remotePort));
                     return Mantids30::Protocol::HTTP::Status::Code::S_502_BAD_GATEWAY;
                 }
@@ -197,13 +197,13 @@ Mantids30::Protocol::HTTP::Status::Code Mantids30::Server::WebRESTFul::APIProxy(
             return statusCode;
         }
 
-        doLog(__func__, LogLevel::ERROR, "Failed to parse upstream response from %s:%u (TLS=%s) for %s %s.", proxyParameters->remoteHost.c_str(), static_cast<unsigned int>(proxyParameters->remotePort),
+        doLog(__func__, LogLevel::ERR, "Failed to parse upstream response from %s:%u (TLS=%s) for %s %s.", proxyParameters->remoteHost.c_str(), static_cast<unsigned int>(proxyParameters->remotePort),
               proxyParameters->useTLS ? "yes" : "no", request->requestLine.getHTTPMethod().c_str(), internalPath.c_str());
         return Mantids30::Protocol::HTTP::Status::Code::S_502_BAD_GATEWAY;
     }
     else
     {
-        doLog(__func__, LogLevel::ERROR, "Failed to connect to upstream %s:%u (TLS=%s) for %s %s.", proxyParameters->remoteHost.c_str(), static_cast<unsigned int>(proxyParameters->remotePort),
+        doLog(__func__, LogLevel::ERR, "Failed to connect to upstream %s:%u (TLS=%s) for %s %s.", proxyParameters->remoteHost.c_str(), static_cast<unsigned int>(proxyParameters->remotePort),
               proxyParameters->useTLS ? "yes" : "no", request->requestLine.getHTTPMethod().c_str(), internalPath.c_str());
         return Mantids30::Protocol::HTTP::Status::Code::S_502_BAD_GATEWAY;
     }

@@ -359,7 +359,7 @@ private:
      * @param detail Optional diagnostic text, never interpreted as a format string.
      * @param worker One-based worker number, or zero for a pool/request event.
      * @param systemError Saved errno value, or zero when no system error applies.
-     * @note Uses WARNING for admission, input and timeout errors; ERROR for other failures.
+     * @note Uses WARNING for admission, input and timeout errors; ERR for other failures.
      */
     void logProblem(Error error, const char *context, const char *detail = "", size_t worker = 0, int systemError = 0) const noexcept;
 

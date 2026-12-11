@@ -2,7 +2,8 @@
 #include "logcolors.h"
 #include "loglevels.h"
 #ifdef _WIN32
-#include <shlobj.h>
+// Winsock must be included before headers that load windows.h.
+#include <winsock2.h>
 #include <ws2tcpip.h>
 #else
 #include <arpa/inet.h>
@@ -118,7 +119,7 @@ void AppLog::printStandardLog(LogLevel logLevel, FILE *fp, string_view _module, 
         {
             syslog(LOG_WARNING, "S/%s", logLine.c_str());
         }
-        else if (logLevel == LogLevel::ERROR)
+        else if (logLevel == LogLevel::ERR)
         {
             syslog(LOG_ERR, "S/%s", logLine.c_str());
         }
@@ -219,7 +220,7 @@ void AppLog::log(std::string_view module, std::string_view user, std::string_vie
     {
         printStandardLog(logLevel, stderr, module, user, ip, buffer, LogColor::ORANGE, "SECU");
     }
-    else if (logLevel == LogLevel::ERROR)
+    else if (logLevel == LogLevel::ERR)
     {
         printStandardLog(logLevel, stderr, module, user, ip, buffer, LogColor::PURPLE, "ERR");
     }
@@ -258,7 +259,7 @@ void AppLog::log2(std::string_view module, std::string_view user, std::string_vi
     {
         printStandardLog(logLevel, stderr, module, user, ip, buffer, LogColor::ORANGE, "SECU");
     }
-    else if (logLevel == LogLevel::ERROR)
+    else if (logLevel == LogLevel::ERR)
     {
         printStandardLog(logLevel, stderr, module, user, ip, buffer, LogColor::PURPLE, "ERR");
     }
@@ -296,7 +297,7 @@ void AppLog::log1(std::string_view module, std::string_view ip, LogLevel logLeve
     {
         printStandardLog(logLevel, stderr, module, "", ip, buffer, LogColor::ORANGE, "SECU");
     }
-    else if (logLevel == LogLevel::ERROR)
+    else if (logLevel == LogLevel::ERR)
     {
         printStandardLog(logLevel, stderr, module, "", ip, buffer, LogColor::PURPLE, "ERR");
     }
@@ -336,7 +337,7 @@ void AppLog::log0(std::string_view module, LogLevel logLevel, const char *fmtLog
     {
         printStandardLog(logLevel, stderr, module, "", "", buffer, LogColor::ORANGE, "SECU");
     }
-    else if (logLevel == LogLevel::ERROR)
+    else if (logLevel == LogLevel::ERR)
     {
         printStandardLog(logLevel, stderr, module, "", "", buffer, LogColor::PURPLE, "ERR");
     }

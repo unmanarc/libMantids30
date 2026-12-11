@@ -103,7 +103,7 @@ std::shared_ptr<Mantids30::Runtime::Logs::WebLog> Mantids30::ConfigBuilder::Runt
         {
             if (appLog)
             {
-                appLog->log0(__func__, Mantids30::Runtime::Logs::LogLevel::ERROR, "Invalid web log rotation schedule: %s=%s", field.path, value.c_str());
+                appLog->log0(__func__, Mantids30::Runtime::Logs::LogLevel::ERR, "Invalid web log rotation schedule: %s=%s", field.path, value.c_str());
             }
             return nullptr;
         }
@@ -116,7 +116,7 @@ std::shared_ptr<Mantids30::Runtime::Logs::WebLog> Mantids30::ConfigBuilder::Runt
     {
         if (appLog)
         {
-            appLog->log0(__func__, Mantids30::Runtime::Logs::LogLevel::ERROR, "Invalid maximum web log file size: %s", maxFileSizeStr.c_str());
+            appLog->log0(__func__, Mantids30::Runtime::Logs::LogLevel::ERR, "Invalid maximum web log file size: %s", maxFileSizeStr.c_str());
         }
         return nullptr;
     }
@@ -131,7 +131,7 @@ std::shared_ptr<Mantids30::Runtime::Logs::WebLog> Mantids30::ConfigBuilder::Runt
     {
         if (appLog)
         {
-            appLog->log0(__func__, Mantids30::Runtime::Logs::LogLevel::ERROR, "Invalid web log format: %s", logFormatStr.c_str());
+            appLog->log0(__func__, Mantids30::Runtime::Logs::LogLevel::ERR, "Invalid web log format: %s", logFormatStr.c_str());
         }
         return nullptr;
     }

@@ -72,7 +72,7 @@ Mantids30::Protocol::HTTP::Status::Code HTMLIEngine::processResourceFile(APIServ
         std::ifstream fileStream(sRealFullPath);
         if (!fileStream.is_open())
         {
-            clientHandler->log(LogLevel::ERROR, "fileServer", 2048, "file not found: %s", sRealFullPath.c_str());
+            clientHandler->log(LogLevel::ERR, "fileServer", 2048, "file not found: %s", sRealFullPath.c_str());
             return Mantids30::Protocol::HTTP::Status::Code::S_404_NOT_FOUND;
         }
         // Pass the file to a string.
@@ -195,7 +195,7 @@ std::string HTMLIEngine::procResource_HTMLIEngineJSESSVAR(const std::string &scr
     if (!clientHandler->doesSessionVariableExist(varName))
     {
         // look in post/get
-        clientHandler->log(LogLevel::ERROR, "fileserver", 2048, "Main variable not found: '%s' on resource '%s'", varName.c_str(), sRealFullPath.c_str());
+        clientHandler->log(LogLevel::ERR, "fileserver", 2048, "Main variable not found: '%s' on resource '%s'", varName.c_str(), sRealFullPath.c_str());
         return replaceByJVar(boost::json::value{}, scriptVarName, useHTMLFrame);
     }
     else
@@ -221,7 +221,7 @@ std::string HTMLIEngine::procResource_HTMLIEngineJVAR(const std::string &scriptV
     if (!isSessionVar && !isJVar)
     {
         // look in post/get
-        clientHandler->log(LogLevel::ERROR, "fileserver", 2048, "Main variable not found: '%s' on resource '%s'", varName.c_str(), sRealFullPath.c_str());
+        clientHandler->log(LogLevel::ERR, "fileserver", 2048, "Main variable not found: '%s' on resource '%s'", varName.c_str(), sRealFullPath.c_str());
         return replaceByJVar(boost::json::value{}, scriptVarName, useHTMLFrame);
     }
     else
@@ -254,7 +254,7 @@ std::string HTMLIEngine::procResource_HTMLIEngineJGETVAR(const std::string &scri
     else
     {
         // look in post/get
-        clientHandler->log(LogLevel::ERROR, "fileserver", 2048, "GET variable not found: '%s' on resource '%s'", varName.c_str(), sRealFullPath.c_str());
+        clientHandler->log(LogLevel::ERR, "fileserver", 2048, "GET variable not found: '%s' on resource '%s'", varName.c_str(), sRealFullPath.c_str());
         return replaceByJVar(boost::json::value{}, scriptVarName, useHTMLFrame);
     }
 }
@@ -271,7 +271,7 @@ std::string HTMLIEngine::procResource_HTMLIEngineJPOSTVAR(const std::string &scr
     else
     {
         // look in post/get
-        clientHandler->log(LogLevel::ERROR, "fileserver", 2048, "POST variable not found: '%s' on resource '%s'", varName.c_str(), sRealFullPath.c_str());
+        clientHandler->log(LogLevel::ERR, "fileserver", 2048, "POST variable not found: '%s' on resource '%s'", varName.c_str(), sRealFullPath.c_str());
         return replaceByJVar(boost::json::value{}, scriptVarName, useHTMLFrame);
     }
 }
@@ -287,7 +287,7 @@ boost::json::value HTMLIEngine::procJAPI_Exec(const std::string &sRealFullPath, 
 
     if (!Mantids30::DataFormat::JSON::parse(functionInput, vars, &errs))
     {
-        clientHandler->log(LogLevel::ERROR, "fileserver", 4096, "JSON parsing failed for input: '%s' on resource '%s'. Error: %s", functionInput.c_str(), sRealFullPath.c_str(), errs.c_str());
+        clientHandler->log(LogLevel::ERR, "fileserver", 4096, "JSON parsing failed for input: '%s' on resource '%s'. Error: %s", functionInput.c_str(), sRealFullPath.c_str(), errs.c_str());
     }
 
     // Regular expression to split the components (eg. //<%jfunc/loginMode:GET/v1/getLoginMode({})%>//)
@@ -343,7 +343,7 @@ std::string HTMLIEngine::procResource_HTMLIEngineJFUNC(const std::string &sRealF
         return replaceByJVar(procJAPI_Exec(sRealFullPath, clientHandler, functionName, functionInput), scriptVarName, useHTMLFrame);
     }
 
-    clientHandler->log(LogLevel::ERROR, "fileserver", 2048, "Invalid JFUNC definition: '%s' on resource '%s'", functionDef.c_str(), sRealFullPath.c_str());
+    clientHandler->log(LogLevel::ERR, "fileserver", 2048, "Invalid JFUNC definition: '%s' on resource '%s'", functionDef.c_str(), sRealFullPath.c_str());
     return replaceByJVar(boost::json::value{}, scriptVarName, useHTMLFrame);
 }
 
@@ -375,7 +375,7 @@ void HTMLIEngine::iProcResource_HTMLIEngineInclude(const std::string &sRealFullP
             if (activeIncludes.count(resolvedPath) != 0 || activeIncludes.size() >= 64)
             {
                 replacement = "<!-- HTMLI ENGINE ERROR (RECURSIVE INCLUDE): " + includePath + " -->";
-                clientHandler->log(LogLevel::ERROR, "HTMLI", 2048, "Recursive or excessive include: '%s' in resource '%s'", streamFilePath.c_str(), sRealFullPath.c_str());
+                clientHandler->log(LogLevel::ERR, "HTMLI", 2048, "Recursive or excessive include: '%s' in resource '%s'", streamFilePath.c_str(), sRealFullPath.c_str());
             }
             else
             {
@@ -395,7 +395,7 @@ void HTMLIEngine::iProcResource_HTMLIEngineInclude(const std::string &sRealFullP
                 else
                 {
                     replacement = "<!-- HTMLI ENGINE ERROR (FILE NOT FOUND): " + includePath + " -->";
-                    clientHandler->log(LogLevel::ERROR, "HTMLI", 2048, "Included file not found: '%s' in resource '%s'", streamFilePath.c_str(), sRealFullPath.c_str());
+                    clientHandler->log(LogLevel::ERR, "HTMLI", 2048, "Included file not found: '%s' in resource '%s'", streamFilePath.c_str(), sRealFullPath.c_str());
                 }
             }
 

@@ -104,7 +104,7 @@ bool WebLog::start()
         {
             if (config.appLog)
             {
-                config.appLog->log0("WebLog", LogLevel::ERROR, "Failed to create log directory '%s': %s", config.logDirectory.c_str(), error.message().c_str());
+                config.appLog->log0("WebLog", LogLevel::ERR, "Failed to create log directory '%s': %s", config.logDirectory.c_str(), error.message().c_str());
             }
             return false;
         }
@@ -116,7 +116,7 @@ bool WebLog::start()
     {
         if (config.appLog)
         {
-            config.appLog->log0("WebLog", LogLevel::ERROR, "Failed to open log file '%s/%s'", config.logDirectory.c_str(), config.logFile.c_str());
+            config.appLog->log0("WebLog", LogLevel::ERR, "Failed to open log file '%s/%s'", config.logDirectory.c_str(), config.logFile.c_str());
         }
         return false;
     }
@@ -362,7 +362,7 @@ void WebLog::rotateLogFile()
 
     if (error && config.appLog)
     {
-        config.appLog->log0("WebLog", LogLevel::ERROR, "Failed to rotate log file '%s': %s", currentLogPath.c_str(), error.message().c_str());
+        config.appLog->log0("WebLog", LogLevel::ERR, "Failed to rotate log file '%s': %s", currentLogPath.c_str(), error.message().c_str());
     }
 
     // Preserve the current file on rotation failure; zero backups means truncation.
@@ -372,7 +372,7 @@ void WebLog::rotateLogFile()
     {
         if (config.appLog)
         {
-            config.appLog->log0("WebLog", LogLevel::ERROR, "Failed to reopen log file '%s'", currentLogPath.c_str());
+            config.appLog->log0("WebLog", LogLevel::ERR, "Failed to reopen log file '%s'", currentLogPath.c_str());
         }
         return;
     }

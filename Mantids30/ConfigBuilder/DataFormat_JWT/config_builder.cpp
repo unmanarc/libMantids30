@@ -139,7 +139,7 @@ std::optional<uint16_t> Mantids30::ConfigBuilder::DataFormat_JWT::Builder::getGe
         || size > std::numeric_limits<uint16_t>::max()
         || (algorithmDetails.usingRSA ? size < 2048 : size != algorithmDetails.keySize))
     {
-        log->log0(__func__, Runtime::Logs::LogLevel::ERROR, "Invalid JWT key size '%s' for %s.", text.c_str(), algorithmDetails.algorithmStr);
+        log->log0(__func__, Runtime::Logs::LogLevel::ERR, "Invalid JWT key size '%s' for %s.", text.c_str(), algorithmDetails.algorithmStr);
         return std::nullopt;
     }
     return static_cast<uint16_t>(size);
@@ -149,7 +149,7 @@ bool Mantids30::ConfigBuilder::DataFormat_JWT::Builder::validateAlgorithm(Mantid
 {
     if (!Mantids30::DataFormat::JWT::isAlgorithmSupported(algorithmName))
     {
-        log->log0(__func__, Mantids30::Runtime::Logs::LogLevel::ERROR, "JWT algorithm '%s' not supported.", algorithmName.c_str());
+        log->log0(__func__, Mantids30::Runtime::Logs::LogLevel::ERR, "JWT algorithm '%s' not supported.", algorithmName.c_str());
         return false;
     }
     return true;
@@ -174,7 +174,7 @@ bool Mantids30::ConfigBuilder::DataFormat_JWT::Builder::validateFilePermissions(
 
     if (!Mantids30::Core::Helpers::File::isSensitiveConfigPermissionInsecure(filePath, &insecureFile))
     {
-        log->log0(__func__, Mantids30::Runtime::Logs::LogLevel::ERROR, "Failed to check permissions on %s file.", fileType.c_str());
+        log->log0(__func__, Mantids30::Runtime::Logs::LogLevel::ERR, "Failed to check permissions on %s file.", fileType.c_str());
         return false;
     }
 
@@ -211,7 +211,7 @@ std::string Mantids30::ConfigBuilder::DataFormat_JWT::Builder::loadHMACSecret(Ma
 
     if (!hmacFile.is_open())
     {
-        log->log0(__func__, Mantids30::Runtime::Logs::LogLevel::ERROR, "Failed to open HMAC secret file.");
+        log->log0(__func__, Mantids30::Runtime::Logs::LogLevel::ERR, "Failed to open HMAC secret file.");
         return "";
     }
 
@@ -275,12 +275,12 @@ bool Mantids30::ConfigBuilder::DataFormat_JWT::Builder::createHMACSecret(Mantids
             }
             else
             {
-                log->log0(__func__, Mantids30::Runtime::Logs::LogLevel::ERROR, "Failed to create JWT HMAC Secret File (3): %s", filePath.c_str());
+                log->log0(__func__, Mantids30::Runtime::Logs::LogLevel::ERR, "Failed to create JWT HMAC Secret File (3): %s", filePath.c_str());
             }
         }
         else
         {
-            log->log0(__func__, Mantids30::Runtime::Logs::LogLevel::ERROR, "Failed to create JWT HMAC Secret File (2): %s", filePath.c_str());
+            log->log0(__func__, Mantids30::Runtime::Logs::LogLevel::ERR, "Failed to create JWT HMAC Secret File (2): %s", filePath.c_str());
             close(fd);
         }
         if (!r)
@@ -290,7 +290,7 @@ bool Mantids30::ConfigBuilder::DataFormat_JWT::Builder::createHMACSecret(Mantids
     }
     else
     {
-        log->log0(__func__, Mantids30::Runtime::Logs::LogLevel::ERROR, "Failed to create JWT HMAC Secret File (1): %s", filePath.c_str());
+        log->log0(__func__, Mantids30::Runtime::Logs::LogLevel::ERR, "Failed to create JWT HMAC Secret File (1): %s", filePath.c_str());
     }
 
     return r;
@@ -315,7 +315,7 @@ std::string Mantids30::ConfigBuilder::DataFormat_JWT::Builder::loadPrivateKey(Ma
 
     if (privateKeyFP == nullptr)
     {
-        log->log0(__func__, Mantids30::Runtime::Logs::LogLevel::ERROR, "Failed to read the JWT Private Key from file '%s'.", privateKeyFilePath.c_str());
+        log->log0(__func__, Mantids30::Runtime::Logs::LogLevel::ERR, "Failed to read the JWT Private Key from file '%s'.", privateKeyFilePath.c_str());
         return "";
     }
 
@@ -344,7 +344,7 @@ std::string Mantids30::ConfigBuilder::DataFormat_JWT::Builder::loadPrivateKey(Ma
     }
     else
     {
-        log->log0(__func__, Mantids30::Runtime::Logs::LogLevel::ERROR, "Failed to load the JWT Private Key from file '%s'.", privateKeyFilePath.c_str());
+        log->log0(__func__, Mantids30::Runtime::Logs::LogLevel::ERR, "Failed to load the JWT Private Key from file '%s'.", privateKeyFilePath.c_str());
     }
 
     EVP_PKEY_free(evpPrivateKey);
@@ -458,17 +458,17 @@ bool Mantids30::ConfigBuilder::DataFormat_JWT::Builder::createAsymmetricSecret(M
                             }
                             else
                             {
-                                log->log0(__func__, Mantids30::Runtime::Logs::LogLevel::ERROR, "Failed to write asymmetric public key (2): %s", crtPath.c_str());
+                                log->log0(__func__, Mantids30::Runtime::Logs::LogLevel::ERR, "Failed to write asymmetric public key (2): %s", crtPath.c_str());
                             }
                         }
                         else
                         {
-                            log->log0(__func__, Mantids30::Runtime::Logs::LogLevel::ERROR, "Failed to write asymmetric public key (1): %s", crtPath.c_str());
+                            log->log0(__func__, Mantids30::Runtime::Logs::LogLevel::ERR, "Failed to write asymmetric public key (1): %s", crtPath.c_str());
                         }
                     }
                     else
                     {
-                        log->log0(__func__, Mantids30::Runtime::Logs::LogLevel::ERROR, "Failed to write asymmetric private key (2): %s", keyPath.c_str());
+                        log->log0(__func__, Mantids30::Runtime::Logs::LogLevel::ERR, "Failed to write asymmetric private key (2): %s", keyPath.c_str());
                     }
                     if (fclose(pkeyFile) != 0)
                     {
@@ -477,18 +477,18 @@ bool Mantids30::ConfigBuilder::DataFormat_JWT::Builder::createAsymmetricSecret(M
                 }
                 else
                 {
-                    log->log0(__func__, Mantids30::Runtime::Logs::LogLevel::ERROR, "Failed to write asymmetric private key (1): %s", keyPath.c_str());
+                    log->log0(__func__, Mantids30::Runtime::Logs::LogLevel::ERR, "Failed to write asymmetric private key (1): %s", keyPath.c_str());
                     close(fd);
                 }
             }
             else
             {
-                log->log0(__func__, Mantids30::Runtime::Logs::LogLevel::ERROR, "Failed to generate asymmetric keys (2)");
+                log->log0(__func__, Mantids30::Runtime::Logs::LogLevel::ERR, "Failed to generate asymmetric keys (2)");
             }
         }
         else
         {
-            log->log0(__func__, Mantids30::Runtime::Logs::LogLevel::ERROR, "Failed to generate asymmetric keys (1)");
+            log->log0(__func__, Mantids30::Runtime::Logs::LogLevel::ERR, "Failed to generate asymmetric keys (1)");
         }
     }
 

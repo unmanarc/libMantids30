@@ -1,7 +1,8 @@
 #include "rpclog.h"
 #include "loglevels.h"
 #ifdef _WIN32
-#include <shlobj.h>
+// Winsock must be included before headers that load windows.h.
+#include <winsock2.h>
 #include <ws2tcpip.h>
 #else
 #include <arpa/inet.h>
@@ -67,7 +68,7 @@ void RPCLog::logVA(LogLevel logLevel, const std::string &ip, const std::string &
     {
         printStandardLog(logLevel, stderr, ip, sessionId, user, domain, module, buffer.data(), LogColor::ORANGE, "SECU");
     }
-    else if (logLevel == LogLevel::ERROR)
+    else if (logLevel == LogLevel::ERR)
     {
         printStandardLog(logLevel, stderr, ip, sessionId, user, domain, module, buffer.data(), LogColor::PURPLE, "ERR");
     }
@@ -197,7 +198,7 @@ void RPCLog::printStandardLog(LogLevel logLevel, FILE *fp, std::string ip, std::
         {
             syslog(LOG_WARNING, "%s", logLine.c_str());
         }
-        else if (logLevel == LogLevel::ERROR)
+        else if (logLevel == LogLevel::ERR)
         {
             syslog(LOG_ERR, "%s", logLine.c_str());
         }

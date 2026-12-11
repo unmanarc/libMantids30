@@ -60,7 +60,7 @@ std::shared_ptr<APIProxyParameters> APIProxyConfig::createAPIProxyParams(Mantids
         {
             if (log)
             {
-                log->log0(__func__, Mantids30::Runtime::Logs::LogLevel::ERROR, "Invalid proxy configuration value for '%s'", name.c_str());
+                log->log0(__func__, Mantids30::Runtime::Logs::LogLevel::ERR, "Invalid proxy configuration value for '%s'", name.c_str());
             }
             return false;
         }
@@ -74,7 +74,7 @@ std::shared_ptr<APIProxyParameters> APIProxyConfig::createAPIProxyParams(Mantids
         {
             if (log)
             {
-                log->log0(__func__, Mantids30::Runtime::Logs::LogLevel::ERROR, "Invalid proxy MatchExpression: %s",
+                log->log0(__func__, Mantids30::Runtime::Logs::LogLevel::ERR, "Invalid proxy MatchExpression: %s",
                           params->matchExpression->getLastCompilerError().c_str());
             }
             return nullptr;

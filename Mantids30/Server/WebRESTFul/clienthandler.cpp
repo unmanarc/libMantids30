@@ -89,7 +89,7 @@ Mantids30::Protocol::HTTP::APIReturn ClientHandler::handleAPIRequest(const strin
         log(LogLevel::WARNING, "restAPI", 2048, "API REST Internal Error {ver=%u, mode=%s, endpoint=%s}", apiVersion, httpMethodMode.c_str(), endpointName.c_str());
         break;
     default:
-        log(LogLevel::ERROR, "restAPI", 2048, "API REST Unknown Error {ver=%u, mode=%s, endpoint=%s}", apiVersion, httpMethodMode.c_str(), endpointName.c_str());
+        log(LogLevel::ERR, "restAPI", 2048, "API REST Unknown Error {ver=%u, mode=%s, endpoint=%s}", apiVersion, httpMethodMode.c_str(), endpointName.c_str());
         apiReturn.setError(Mantids30::Protocol::HTTP::Status::Code::S_500_INTERNAL_SERVER_ERROR, "invalid_api_request", "Unknown Error");
         break;
     }

@@ -274,7 +274,7 @@ Mantids30::Protocol::HTTP::Status::Code APIServer_ClientHandler::onHTTPClientCon
                     std::string error;
                     if (!route.second.matchExpression->evaluate(*routingContext, matched, &error))
                     {
-                        log(LogLevel::ERROR, "proxyRouting", 512, "Dynamic route evaluation failed for path '%s': %s", route.first.c_str(), error.c_str());
+                        log(LogLevel::ERR, "proxyRouting", 512, "Dynamic route evaluation failed for path '%s': %s", route.first.c_str(), error.c_str());
                         // Evaluation errors must never fall through to a broader rule.
                         ret = Mantids30::Protocol::HTTP::Status::Code::S_500_INTERNAL_SERVER_ERROR;
                         isDynamicContent = true;
