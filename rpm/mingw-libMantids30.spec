@@ -48,6 +48,7 @@ Windows 32-bit applications on Fedora. Includes PostgreSQL and SQLite3 backends.
 %mingw_cmake \
     -DCMAKE_BUILD_TYPE=RelWithDebInfo \
     -DBUILD_SHARED_LIBS=ON \
+    -DBoost_USE_STATIC_LIBS=OFF \
     -DMANTIDS30_BUILD_TESTS=OFF \
     -DMANTIDS30_BUILD_DB_MARIADB=OFF \
     -DMANTIDS30_BUILD_DB_POSTGRESQL=ON \

@@ -48,10 +48,16 @@ For an unpackaged cross build, use Fedora's wrapper in a separate directory:
 mkdir -p /home/user/Devel/builds/libMantids30-win32
 cd /home/user/Devel/builds/libMantids30-win32
 mingw32-cmake /path/to/libMantids30 -DBUILD_SHARED_LIBS=ON \
+    -DBoost_USE_STATIC_LIBS=OFF \
     -DMANTIDS30_BUILD_DB_MARIADB=OFF -DMANTIDS30_BUILD_TESTS=OFF
 cmake --build . --parallel
 DESTDIR="$PWD/stage" cmake --install .
 ```
+
+Shared Windows builds default to shared Boost libraries unless
+`Boost_USE_STATIC_LIBS` is set explicitly. The RPM recipe selects them explicitly
+because `mingw32-boost` supplies DLL import libraries; the static archives require
+the separate static package.
 
 The Windows network interface implementation includes GPLv2 code; see the
 license notes in [the Windows build guide](BUILD-WIN32.md).

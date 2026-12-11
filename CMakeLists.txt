@@ -35,6 +35,13 @@ option(MANTIDS30_BUILD_DB_SQLITE3 "Build the SQLite3 backend when its dependenci
 # Project Settings:
 project(libMantids30)
 project(${PROJECT_NAME} VERSION ${SVERSION} DESCRIPTION "Mini-Advanced Network Toolkit for Internet Services Development")
+
+# Boost defaults to static libraries on Windows even when BUILD_SHARED_LIBS is
+# enabled. MinGW distribution packages provide DLL import libraries separately
+# from static archives. Respect an explicit dependency linkage selection.
+if(WIN32 AND BUILD_SHARED_LIBS AND NOT DEFINED Boost_USE_STATIC_LIBS)
+    set(Boost_USE_STATIC_LIBS OFF)
+endif()
 ##############################################################################################################################
 
 ##############################################################################################################################
