@@ -6,6 +6,7 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <string_view>
 #include <vector>
 
 /**
@@ -107,6 +108,7 @@ public:
     bool setPreparedSQLQuery(const std::string &value, const std::map<std::string, std::shared_ptr<Mantids30::Core::Memory::Abstract::Var>> &vars = {});
     /**
      * @brief Binds input variables to the prepared SQL query.
+     * @details Variables marked with isNull() bind SQL NULL regardless of their stored value.
      * @param vars The map of input variables to bind.
      * @return True if successful, false otherwise.
      */
@@ -132,6 +134,11 @@ public:
     // GET ROW FROM SELECT Results:
     /**
      * @brief Retrieves the next row from SELECT results.
+     * @details On a successful fetch, NULL outputs contain empty strings, lists and binary data,
+     * zero numeric values (including DATETIME timestamps), false booleans, null pointers,
+     * or zero addresses. Both variable and column NULL flags retain their usual meaning.
+     * PTR text results own their storage and remain valid after query destruction.
+     * Malformed STRINGLIST results are cleared and fail the fetch with RESULTS_FAILED.
      * @return True if successful, false otherwise.
      */
     bool step();
@@ -209,6 +216,15 @@ protected:
     * @return True if successful, false otherwise.
     */
     virtual bool postBindResultVars() { return true; }
+
+    /**
+     * @brief Parse a list result, clearing stale data and reporting a query error on malformed input.
+     * @param var Bound STRINGLIST result variable.
+     * @param value Column text to parse.
+     * @param column Zero-based column index for diagnostics.
+     * @return True if the list was parsed successfully.
+     */
+    bool setStringListResult(Mantids30::Core::Memory::Abstract::Var *var, std::string_view value, size_t column);
 
     bool replaceFirstKey(std::string &sqlQuery, std::list<std::string> &keysIn, std::vector<std::string> &keysOutByPos, const std::string &replaceBy);
 

@@ -207,6 +207,182 @@ static void testValues(Connector &db)
     }
 }
 
+/** @brief Clear seeded and preceding-row values on first, middle, consecutive and final NULL rows. */
+static void testNullResults(Connector &db)
+{
+    const std::vector<std::pair<Var::Type, std::string>> cases{
+        {Var::Type::BOOL, "1"}, {Var::Type::INT8, "7"}, {Var::Type::INT16, "7"},
+        {Var::Type::INT32, "7"}, {Var::Type::INT64, "7"}, {Var::Type::UINT8, "7"},
+        {Var::Type::UINT16, "7"}, {Var::Type::UINT32, "7"},
+#if !defined(DB_TEST_SQLite3)
+        {Var::Type::UINT64, "7"},
+#endif
+        {Var::Type::DOUBLE, "1.25"}, {Var::Type::STRING, "2026-12-16"},
+        {Var::Type::VARCHAR, "2026-12-16"}, {Var::Type::DATETIME, "2026-12-16T12:00:00Z"},
+        {Var::Type::BIN, "seed"}, {Var::Type::STRINGLIST, "first,second"},
+        {Var::Type::IPV4, "192.0.2.1/24"}, {Var::Type::IPV6, "2001:db8::1"},
+        {Var::Type::MACADDR, "01:02:03:04:05:06"}, {Var::Type::PTR, "seed"}};
+    for (const auto &testCase : cases)
+    {
+        const auto type = testCase.first;
+        const auto &seed = testCase.second;
+        auto value = Var::makeAbstract(type);
+        auto empty = Var::makeAbstract(type);
+        if (type == Var::Type::PTR)
+        {
+            ABSTRACT_PTR_AS(PTR, value.get())->setValue(const_cast<char *>(seed.c_str()));
+        }
+        else
+        {
+            require(value->fromString(seed), "Seed output before first NULL row");
+        }
+        const std::string populated = value->toString();
+        const std::string diagnostic = " for type " + std::to_string(static_cast<int>(type));
+        // Explicit ordering makes the first and middle NULL transitions deterministic on every backend.
+        const std::string sql = "SELECT value FROM (SELECT 0 AS id, NULL AS value UNION ALL SELECT 1, '" + seed
+                                + "' UNION ALL SELECT 2, NULL UNION ALL SELECT 3, NULL UNION ALL SELECT 4, '" + seed
+                                + "' UNION ALL SELECT 5, NULL) AS null_rows ORDER BY id";
+        auto query = db.qSelect(sql, {}, {value.get()});
+        requireQuery(query);
+        for (int row = 0; row < 6; ++row)
+        {
+            require(query->step(), "Expected NULL regression row" + diagnostic);
+            const bool isNull = row != 1 && row != 4;
+            require(value->isNull() == isNull && query->isNull(0) == isNull, "Preserve both NULL flags" + diagnostic);
+            if (type == Var::Type::PTR)
+            {
+                const auto ptr = ABSTRACT_PTR_AS(PTR, value.get())->getValue();
+                require(isNull ? ptr == nullptr : ptr && std::string(static_cast<char *>(ptr)) == seed,
+                        "PTR must clear stale row storage" + diagnostic);
+            }
+            else
+            {
+                require(value->toString() == (isNull ? empty->toString() : populated), "Clear stale output content" + diagnostic);
+            }
+            if (isNull)
+            {
+                // Exercise getValue() directly for the reported date-string bug and typed storage.
+                if (type == Var::Type::STRING)
+                {
+                    require(ABSTRACT_PTR_AS(STRING, value.get())->getValue().empty(), "NULL STRING getValue must be empty");
+                }
+                else if (type == Var::Type::DATETIME)
+                {
+                    require(ABSTRACT_PTR_AS(DATETIME, value.get())->getValue() == 0, "NULL DATETIME timestamp must be zero");
+                }
+                else if (type == Var::Type::BIN)
+                {
+                    auto *bytes = ABSTRACT_PTR_AS(BINARY, value.get())->getValue();
+                    std::unique_lock<std::shared_mutex> lock(bytes->mutex, std::adopt_lock);
+                    require(bytes->dataSize == 0, "NULL binary length must be zero");
+                }
+                else if (type == Var::Type::VARCHAR)
+                {
+                    require(ABSTRACT_PTR_AS(VARCHAR, value.get())->getFillSize() == 0, "NULL VARCHAR length must be zero");
+                }
+            }
+        }
+        require(!query->step(), "NULL regression query must finish");
+    }
+}
+
+/** @brief Honor typed NULL input flags, including repeated parameters and outputs reused as inputs. */
+static void testNullableInputs(Connector &db)
+{
+    std::vector<std::shared_ptr<Var>> inputs{
+        std::make_shared<BOOL>(true), std::make_shared<INT8>(7), std::make_shared<INT16>(7),
+        std::make_shared<INT32>(7), std::make_shared<INT64>(7), std::make_shared<UINT8>(7),
+        std::make_shared<UINT16>(7), std::make_shared<UINT32>(7), std::make_shared<DOUBLE>(1.25),
+        Var::makeAbstract(Var::Type::STRING, "old value"), Var::makeAbstract(Var::Type::VARCHAR, "old value"),
+        Var::makeAbstract(Var::Type::DATETIME, "2026-12-16T12:00:00Z"),
+        Var::makeAbstract(Var::Type::BIN, "bytes"), Var::makeAbstract(Var::Type::STRINGLIST, "first,second"),
+        Var::makeAbstract(Var::Type::IPV4, "192.0.2.1"), Var::makeAbstract(Var::Type::IPV6, "2001:db8::1"),
+        Var::makeAbstract(Var::Type::MACADDR, "01:02:03:04:05:06")};
+    auto pointer = std::make_shared<PTR>();
+    pointer->setOwnedValue("pointer text");
+    inputs.push_back(pointer);
+#if !defined(DB_TEST_SQLite3)
+    inputs.push_back(std::make_shared<UINT64>(7));
+#endif
+    for (const auto &input : inputs)
+    {
+        const std::string stored = input->toString();
+        std::string expression = "CAST(:value AS CHAR) IS NULL";
+#if defined(DB_TEST_PostgreSQL)
+        if (input->getVarType() == Var::Type::BIN)
+        {
+            expression = "CAST(:value AS BYTEA) IS NULL";
+        }
+#endif
+        const std::string sql = "SELECT " + expression + ", " + expression;
+        for (const bool nullFlag : {true, false})
+        {
+            input->setIsNull(nullFlag);
+            BOOL first, second;
+            require(db.qSelectSingleRow(sql, {{":value", input}}, {&first, &second}), "Fetch repeated nullable input");
+            require(first.getValue() == nullFlag && second.getValue() == nullFlag, "SQL NULL must follow the typed input flag");
+            require(input->isNull() == nullFlag && input->toString() == stored, "Binding must preserve input storage and null state");
+        }
+    }
+    // A nullable result can be sent directly back to the database without changing SQL NULL to empty text.
+    auto nullable = std::make_shared<STRING>("old date");
+    require(db.qSelectSingleRow("SELECT NULL", {}, {nullable.get()}) && nullable->isNull(), "Fetch nullable string for reuse");
+    BOOL isNull;
+    require(db.qSelectSingleRow("SELECT CAST(:value AS CHAR) IS NULL", {{":value", nullable}}, {&isNull}) && isNull.getValue(),
+            "Rebinding a NULL output must preserve SQL NULL");
+}
+
+/** @brief PTR results and their copies own text after query and connection destruction. */
+static void testPointerResults(Connector &db)
+{
+    PTR result;
+    const std::string expected(300, 'p');
+    {
+        Connector temporary;
+        require(connect(temporary), temporary.getLastSQLError());
+        require(temporary.qSelectSingleRow("SELECT :value", {{":value", std::make_shared<STRING>(expected)}}, {&result}),
+                "Fetch pointer through single-row helper");
+    }
+    require(result.getValue() && std::string(static_cast<char *>(result.getValue())) == expected,
+            "PTR must survive query and connection destruction");
+    auto copy = std::dynamic_pointer_cast<PTR>(result.copy());
+    require(db.qSelectSingleRow("SELECT 'replacement'", {}, {&result}), "Replace owned PTR result");
+    require(std::string(static_cast<char *>(result.getValue())) == "replacement", "PTR replacement must expose new text");
+    result.setValue(nullptr);
+    require(std::string(static_cast<char *>(copy->getValue())) == expected, "PTR copies must retain ownership independently");
+    require(db.qSelectSingleRow("SELECT ''", {}, {&result}), "Fetch empty PTR result");
+    require(result.getValue() && *static_cast<char *>(result.getValue()) == '\0' && !result.isNull(),
+            "Empty PTR text must remain distinct from SQL NULL");
+    auto query = db.qSelect("SELECT 'retained'", {}, {&result});
+    requireQuery(query);
+    require(query->step() && !query->step(), "Exhaust pointer query");
+    query.reset();
+    require(std::string(static_cast<char *>(result.getValue())) == "retained", "PTR must survive result exhaustion");
+}
+
+/** @brief Malformed CSV clears the bound list and produces a terminal query error. */
+static void testMalformedLists(Connector &db)
+{
+    for (const bool firstRowInvalid : {true, false})
+    {
+        STRINGLIST result({"seed"});
+        const std::string sql = firstRowInvalid ? "SELECT '\"unterminated'"
+            : "SELECT value FROM (SELECT 0 AS id, 'first,second' AS value UNION ALL SELECT 1, '\"unterminated' UNION ALL SELECT 2, 'after') AS list_rows ORDER BY id";
+        auto query = db.qSelect(sql, {}, {&result});
+        requireQuery(query);
+        if (!firstRowInvalid)
+        {
+            require(query->step() && result.toString() == "first,second", "Read valid list before malformed row");
+        }
+        require(!query->step(), "Malformed list must fail the fetch");
+        require(result.getValue().empty() && !result.isNull(), "Failed list conversion must clear stale content without claiming SQL NULL");
+        require(query->getError() == Query::Result::RESULTS_FAILED && !query->isSuccessful(), "List parse error must set query failure");
+        require(query->getLastSQLError().find("STRINGLIST") != std::string::npos
+                    && query->getLastSQLError().find("column 0") != std::string::npos, "List error must identify the column and type");
+        require(!query->step(), "Failed list query must not resume fetching");
+    }
+}
+
 /** @brief Verify empty values replace previous values, VARCHAR truncation, and null metadata without bindings. */
 static void testRows(Connector &db)
 {
@@ -451,6 +627,10 @@ int main()
         require(connect(db), db.getLastSQLError());
         require(db.isOpen(), "Connected connector must report open");
         testValues(db);
+        testNullResults(db);
+        testNullableInputs(db);
+        testPointerResults(db);
+        testMalformedLists(db);
         testRows(db);
         testCounts(db);
         testFailures(db);

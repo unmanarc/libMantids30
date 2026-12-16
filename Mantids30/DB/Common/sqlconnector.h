@@ -98,6 +98,7 @@ public:
      * @param preparedQuery Prepared SQL Query String.
      * @param inputVars Input Vars for the prepared query. (abstract elements will be deleted when QueryInstance is destroyed)
      * @param resultVars Output Vars that will be populated with the single row's data.
+     * PTR outputs retain owned text independently of the temporary query.
      * @return true if exactly one row was found and successfully retrieved, false otherwise
      * @note This method is optimized for single-row queries. If multiple rows exist, only the first is returned.
      *       If no rows are found, resultVars will remain in an undefined state.

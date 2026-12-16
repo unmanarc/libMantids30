@@ -1,12 +1,91 @@
 #include "query.h"
 #include "sqlconnector.h"
 #include "sql_utils.h"
+#include <Mantids30/Core/Memory/a_allvars.h>
 #include <algorithm>
 #include <locale>
 #include <memory>
 #include <stdexcept>
 
 using namespace Mantids30::DB::Common;
+
+namespace Mantids30::DB::Common {
+
+/** @brief Clear a NULL result's storage without changing its null flag. @param var Bound result variable. */
+static void clearNullResultValue(Mantids30::Core::Memory::Abstract::Var *var)
+{
+    using namespace Mantids30::Core::Memory::Abstract;
+    switch (var->getVarType())
+    {
+    case Var::Type::BOOL:
+        ABSTRACT_PTR_AS(BOOL, var)->setValue(false);
+        break;
+    case Var::Type::INT8:
+        ABSTRACT_PTR_AS(INT8, var)->setValue(0);
+        break;
+    case Var::Type::INT16:
+        ABSTRACT_PTR_AS(INT16, var)->setValue(0);
+        break;
+    case Var::Type::INT32:
+        ABSTRACT_PTR_AS(INT32, var)->setValue(0);
+        break;
+    case Var::Type::INT64:
+        ABSTRACT_PTR_AS(INT64, var)->setValue(0);
+        break;
+    case Var::Type::UINT8:
+        ABSTRACT_PTR_AS(UINT8, var)->setValue(0);
+        break;
+    case Var::Type::UINT16:
+        ABSTRACT_PTR_AS(UINT16, var)->setValue(0);
+        break;
+    case Var::Type::UINT32:
+        ABSTRACT_PTR_AS(UINT32, var)->setValue(0);
+        break;
+    case Var::Type::UINT64:
+        ABSTRACT_PTR_AS(UINT64, var)->setValue(0);
+        break;
+    case Var::Type::DOUBLE:
+        ABSTRACT_PTR_AS(DOUBLE, var)->setValue(0.0);
+        break;
+    case Var::Type::STRING:
+        ABSTRACT_PTR_AS(STRING, var)->setValue("");
+        break;
+    case Var::Type::VARCHAR:
+        ABSTRACT_PTR_AS(VARCHAR, var)->setValue("");
+        break;
+    case Var::Type::DATETIME:
+        ABSTRACT_PTR_AS(DATETIME, var)->setValue(0);
+        break;
+    case Var::Type::PTR:
+        ABSTRACT_PTR_AS(PTR, var)->setValue(nullptr);
+        break;
+    case Var::Type::STRINGLIST:
+        ABSTRACT_PTR_AS(STRINGLIST, var)->setValue({});
+        break;
+    case Var::Type::BIN:
+    {
+        BINARY::ByteArray empty;
+        ABSTRACT_PTR_AS(BINARY, var)->setValue(&empty);
+        break;
+    }
+    case Var::Type::IPV4:
+        ABSTRACT_PTR_AS(IPV4, var)->setValue(in_addr{}, 32);
+        break;
+    case Var::Type::IPV6:
+        ABSTRACT_PTR_AS(IPV6, var)->setValue(in6_addr{});
+        break;
+    case Var::Type::MACADDR:
+    {
+        const unsigned char empty[ETH_ALEN]{};
+        ABSTRACT_PTR_AS(MACADDR, var)->setValue(empty);
+        break;
+    }
+    case Var::Type::VOID_VALUE:
+        break;
+    }
+}
+
+} // namespace Mantids30::DB::Common
 
 Query::~Query()
 {
@@ -116,7 +195,35 @@ bool Query::step()
 
     clearDestroyableStringsForResults();
     m_fieldIsNull.clear();
-    return step0();
+    if (!step0())
+    {
+        return false;
+    }
+
+    // Drivers may only mark SQL NULL; discard storage inherited from a previous row.
+    for (auto *var : m_resultVars)
+    {
+        if (var->isNull())
+        {
+            clearNullResultValue(var);
+        }
+    }
+    return true;
+}
+
+bool Query::setStringListResult(Mantids30::Core::Memory::Abstract::Var *var, std::string_view value, size_t column)
+{
+    auto *list = ABSTRACT_PTR_AS(STRINGLIST, var);
+    if (list->fromString(value))
+    {
+        return true;
+    }
+
+    // Parsing preserves the previous value on failure; never expose it as the current row.
+    list->setValue({});
+    m_lastSQLError = "Malformed STRINGLIST result at column " + std::to_string(column);
+    setError(Result::RESULTS_FAILED);
+    return false;
 }
 
 bool Query::isNull(const size_t &column)

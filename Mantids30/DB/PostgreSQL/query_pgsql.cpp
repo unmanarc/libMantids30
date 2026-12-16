@@ -142,7 +142,10 @@ bool Query_PostgreSQL::step0()
             break;
             case Mantids30::Core::Memory::Abstract::Var::Type::STRINGLIST:
             {
-                ABSTRACT_PTR_AS(STRINGLIST, outputVar)->fromString(PQgetvalue(m_results, i, columnpos));
+                if (!setStringListResult(outputVar, std::string_view(PQgetvalue(m_results, i, columnpos), PQgetlength(m_results, i, columnpos)), columnpos))
+                {
+                    return false;
+                }
             }
             break;
             case Mantids30::Core::Memory::Abstract::Var::Type::DATETIME:
@@ -167,8 +170,8 @@ bool Query_PostgreSQL::step0()
             break;
             case Mantids30::Core::Memory::Abstract::Var::Type::PTR:
             {
-                // This will reference the memory, but will disappear on the next step
-                ABSTRACT_PTR_AS(PTR, outputVar)->setValue(PQgetvalue(m_results, i, columnpos));
+                // Retain text independently of the PGresult lifetime.
+                ABSTRACT_PTR_AS(PTR, outputVar)->setOwnedValue(std::string_view(PQgetvalue(m_results, i, columnpos), PQgetlength(m_results, i, columnpos)));
             }
             break;
             case Mantids30::Core::Memory::Abstract::Var::Type::VOID_VALUE:
@@ -231,6 +234,13 @@ bool Query_PostgreSQL::postBindInputVars()
         std::shared_ptr<std::string> str = nullptr;
         m_paramFormats[pos] = 0;
         std::string key = m_keysByPos[pos];
+        // libpq represents SQL NULL with a null parameter pointer.
+        if (m_inputVars[key]->isNull())
+        {
+            m_paramValues[pos] = nullptr;
+            m_paramLengths[pos] = 0;
+            continue;
+        }
 
         /*
         Bind params here.

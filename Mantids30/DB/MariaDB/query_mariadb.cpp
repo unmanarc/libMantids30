@@ -254,7 +254,10 @@ bool Query_MariaDB::step0()
                 break;
                 case Mantids30::Core::Memory::Abstract::Var::Type::STRINGLIST:
                 {
-                    ABSTRACT_PTR_AS(STRINGLIST, outputVar)->fromString(sBin->ptr);
+                    if (!setStringListResult(outputVar, std::string_view(sBin->ptr, sBin->dataSize), col))
+                    {
+                        return false;
+                    }
                 }
                 break;
                 case Mantids30::Core::Memory::Abstract::Var::Type::DATETIME:
@@ -279,7 +282,7 @@ bool Query_MariaDB::step0()
                 break;
                 case Mantids30::Core::Memory::Abstract::Var::Type::PTR:
                 {
-                    ABSTRACT_PTR_AS(PTR, outputVar)->setValue(createDestroyableStringForResults(sBin->ptr)->data());
+                    ABSTRACT_PTR_AS(PTR, outputVar)->setOwnedValue(std::string_view(sBin->ptr, sBin->dataSize));
                 }
                 break;
                 default:
@@ -340,6 +343,13 @@ bool Query_MariaDB::postBindInputVars()
     {
         m_bindedInputParams[pos].is_unsigned = 0;
         m_bindedInputParams[pos].length = nullptr;
+        // Mark nullable typed inputs before allocating or converting their stored values.
+        if (m_inputVars[m_keysByPos[pos]]->isNull())
+        {
+            m_bindedInputParams[pos].buffer_type = MYSQL_TYPE_NULL;
+            m_bindedInputParams[pos].is_null_value = 1;
+            continue;
+        }
 
         /*
         Bind params here.

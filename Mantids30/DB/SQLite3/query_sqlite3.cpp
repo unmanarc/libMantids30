@@ -69,6 +69,12 @@ bool Query_SQLite3::exec0(const ExecType &execType, bool recursion)
         int idx = sqlite3_bind_parameter_index(m_stmt, inputVar.first.c_str());
         if (idx)
         {
+            // SQL NULL takes precedence over the stored value and its concrete type.
+            if (inputVar.second->isNull())
+            {
+                sqlite3_bind_null(m_stmt, idx);
+                continue;
+            }
             switch (inputVar.second->getVarType())
             {
             case Mantids30::Core::Memory::Abstract::Var::Type::BOOL:
@@ -331,7 +337,11 @@ bool Query_SQLite3::step0()
                 break;
                 case Mantids30::Core::Memory::Abstract::Var::Type::STRINGLIST:
                 {
-                    ABSTRACT_PTR_AS(STRINGLIST, outputVar)->fromString(reinterpret_cast<const char *>(sqlite3_column_text(m_stmt, columnpos)));
+                    const auto *text = reinterpret_cast<const char *>(sqlite3_column_text(m_stmt, columnpos));
+                    if (!setStringListResult(outputVar, std::string_view(text, sqlite3_column_bytes(m_stmt, columnpos)), columnpos))
+                    {
+                        return false;
+                    }
                 }
                 break;
                 case Mantids30::Core::Memory::Abstract::Var::Type::DATETIME:
@@ -356,8 +366,9 @@ bool Query_SQLite3::step0()
                 break;
                 case Mantids30::Core::Memory::Abstract::Var::Type::PTR:
                 {
-                    // This will reference the memory, but will disappear on the next step
-                    ABSTRACT_PTR_AS(PTR, outputVar)->setValue(const_cast<unsigned char *>(sqlite3_column_text(m_stmt, columnpos)));
+                    // Keep the result alive after statement finalization or the next fetch.
+                    const auto *text = reinterpret_cast<const char *>(sqlite3_column_text(m_stmt, columnpos));
+                    ABSTRACT_PTR_AS(PTR, outputVar)->setOwnedValue(std::string_view(text, sqlite3_column_bytes(m_stmt, columnpos)));
                 }
                 break;
                 case Mantids30::Core::Memory::Abstract::Var::Type::VOID_VALUE:
