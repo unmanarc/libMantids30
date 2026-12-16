@@ -97,7 +97,7 @@ private:
     struct MapElement
     {
         MapItem *item = nullptr;
-        std::atomic<uint32_t> numReaders{0};
+        uint32_t numReaders = 0;
         std::condition_variable noReadersCondition;
     };
 
@@ -121,8 +121,10 @@ std::set<T> Map<T>::getKeys()
 template<class T>
 bool Map<T>::isMember(const T &key)
 {
-    std::unique_lock<std::mutex> lock(m_keyValueMapMutex);
-    return (m_keyValueMap.find(key) != m_keyValueMap.end());
+    std::scoped_lock<std::mutex> lock(m_keyValueMapMutex);
+
+    auto it = m_keyValueMap.find(key);
+    return it != m_keyValueMap.end() && it->second.item != nullptr;
 }
 
 template<class T>
