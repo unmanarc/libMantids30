@@ -26,7 +26,22 @@ bool PTR::setValue(void *value)
 {
     std::unique_lock<std::shared_mutex> lock(m_mutex);
 
+    // Retain ownership when assigning the current address back to the same PTR.
+    if (value != m_value)
+    {
+        m_ownedValue.reset();
+    }
     this->m_value = value;
+    return true;
+}
+
+bool PTR::setOwnedValue(std::string_view value)
+{
+    // Copy before replacing storage so a view into the current owned value is valid.
+    auto ownedValue = std::make_shared<std::string>(value);
+    std::unique_lock<std::shared_mutex> lock(m_mutex);
+    m_ownedValue = std::move(ownedValue);
+    m_value = m_ownedValue->data();
     return true;
 }
 
@@ -44,9 +59,11 @@ bool PTR::fromString(std::string_view value)
 {
     std::unique_lock<std::shared_mutex> lock(m_mutex);
 
+    // Parse before releasing owned storage: value may refer to that storage.
     if (value.empty())
     {
         m_value = nullptr;
+        m_ownedValue.reset();
         return true;
     }
 
@@ -60,7 +77,9 @@ bool PTR::fromString(std::string_view value)
 
     const auto [ptr, ec] = std::from_chars(value.data(), value.data() + value.size(), result, 16);
 
-    if (ec != std::errc{} || ptr != value.data() + value.size())
+    const bool valid = ec == std::errc{} && ptr == value.data() + value.size();
+    m_ownedValue.reset();
+    if (!valid)
     {
         m_value = nullptr;
         return false;
@@ -76,7 +95,8 @@ std::shared_ptr<Var> PTR::protectedCopy()
     std::shared_ptr<PTR> var = std::make_shared<PTR>();
     if (var)
     {
-        *var = this->m_value;
+        var->m_ownedValue = m_ownedValue;
+        var->m_value = m_value;
     }
     return var;
 }

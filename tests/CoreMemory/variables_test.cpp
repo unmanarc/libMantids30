@@ -634,3 +634,25 @@ TEST("variables", "datetime_local_format_applies_daylight_saving")
     CHECK(summer.toStringLcl() == "2020-07-15 08:00:00");
 }
 #endif
+
+/** @brief Owned pointer text survives copies, aliasing updates, and conversion to borrowed storage. */
+TEST("variables", "pointer_owned_text_lifetime")
+{
+    PTR pointer;
+    pointer.setOwnedValue("owned text");
+    auto copy = std::dynamic_pointer_cast<PTR>(pointer.copy());
+    pointer.setValue(pointer.getValue());
+    CHECK(std::string(static_cast<char *>(pointer.getValue())) == "owned text");
+    pointer.setOwnedValue(std::string_view(static_cast<char *>(pointer.getValue()) + 6, 4));
+    CHECK(std::string(static_cast<char *>(pointer.getValue())) == "text");
+    CHECK(std::string(static_cast<char *>(copy->getValue())) == "owned text");
+    pointer.setOwnedValue("0x1234");
+    CHECK(pointer.fromString(static_cast<char *>(pointer.getValue())));
+    CHECK(pointer.getValue() == reinterpret_cast<void *>(uintptr_t(0x1234)));
+    char borrowed[] = "borrowed";
+    pointer.setValue(borrowed);
+    CHECK(pointer.getValue() == borrowed);
+    pointer.setValue(nullptr);
+    CHECK(pointer.getValue() == nullptr);
+    CHECK(std::string(static_cast<char *>(copy->getValue())) == "owned text");
+}
