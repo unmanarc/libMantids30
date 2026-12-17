@@ -25,6 +25,43 @@ bool Mantids30::Protocol::HTTP::HTTPv1_Server::resolveLocalFilePathFromURI2(stri
 
     std::string requestedURI = clientRequest.getURI();
 
+    // Memory resources do not depend on a filesystem document root.
+    const auto staticContent = m_staticContentElements.find(requestedURI + defaultFileToAppend);
+    if (staticContent != m_staticContentElements.end())
+    {
+        // STATIC CONTENT:
+        serverResponse.cacheControl.optionNoCache = true;
+        serverResponse.cacheControl.optionNoStore = false;
+        serverResponse.cacheControl.optionMustRevalidate = true;
+        serverResponse.cacheControl.maxAge = 3600*6;
+        serverResponse.cacheControl.optionImmutable = false;
+
+        outFileInfo->relativePath = requestedURI + defaultFileToAppend;
+
+        detectContentTypeFromFilePath(outFileInfo->relativePath);
+
+        outFileInfo->fullPath = "MEM:" + outFileInfo->relativePath;
+        outFileInfo->exists = true;
+
+        auto &staticContentElement = staticContent->second;
+        serverResponse.setContentDataStreamer(staticContentElement.getData());
+        serverResponse.headers.remove("Last-Modified");
+        if (!staticContentElement.contentType.empty())
+        {
+            serverResponse.setContentType(staticContentElement.contentType);
+        }
+        for (const auto &header : staticContentElement.httpHeaders)
+        {
+            serverResponse.headers.replace(header.first, header.second);
+        }
+
+        // Get ETag for in-memory static content
+        serverResponse.etag.setValue(staticContentElement.getETag());
+        serverResponse.etag.setWeak(false);
+
+        return true;
+    }
+
     std::string (*resolveDirPathWithSlashAtEnd)(const std::string &) = [](const std::string &serverDirectoryPath) -> std::string
     {
         // Use unique_ptr for automatic memory management
@@ -106,72 +143,43 @@ bool Mantids30::Protocol::HTTP::HTTPv1_Server::resolveLocalFilePathFromURI2(stri
     RequestedOverlapInfo selectedOverlap;
     {
         char *cFullPath = nullptr;
-        const auto staticContent = m_staticContentElements.find(requestedURI + defaultFileToAppend);
-        if (staticContent != m_staticContentElements.end())
+        bool pathFound = false;
+
+        for (const RequestedOverlapInfo &rpInfo : detectedPotentialOverlaps)
         {
-            // STATIC CONTENT:
-            serverResponse.cacheControl.optionNoCache = true;
-            serverResponse.cacheControl.optionNoStore = false;
-            serverResponse.cacheControl.optionMustRevalidate = true;
-            serverResponse.cacheControl.maxAge = 3600*6;
-            serverResponse.cacheControl.optionImmutable = false;
-
-            outFileInfo->relativePath = requestedURI + defaultFileToAppend;
-
-            detectContentTypeFromFilePath(outFileInfo->relativePath);
-
-            outFileInfo->fullPath = "MEM:" + outFileInfo->relativePath;
-            outFileInfo->exists = true;
-
-            auto &staticContentElement = staticContent->second;
-            serverResponse.setContentDataStreamer(staticContentElement.getData());
-
-            // Get ETag for in-memory static content
-            serverResponse.etag.setValue(staticContentElement.getETag());
-            serverResponse.etag.setWeak(false);
-
-            return true;
-        }
-        else
-        {
-            bool pathFound = false;
-
-            for (const RequestedOverlapInfo &rpInfo : detectedPotentialOverlaps)
+            selectedOverlap = rpInfo;
+            if ((cFullPath = realpath(rpInfo.fileSystemRealPath.c_str(), nullptr)) != nullptr)
             {
-                selectedOverlap = rpInfo;
-                if ((cFullPath = realpath(rpInfo.fileSystemRealPath.c_str(), nullptr)) != nullptr)
+                // Compute the full path..
+                selectedOverlap.fileSystemRealPath = cFullPath;
+                free(cFullPath);
+
+                // Check file properties...
+                stat(selectedOverlap.fileSystemRealPath.c_str(), &selectedOverlap.fileStats);
+
+                // Put a slash at the end of the computed dir resource (when dir)...
+                if ((outFileInfo->isDirectory = S_ISDIR(selectedOverlap.fileStats.st_mode)) == true)
                 {
-                    // Compute the full path..
-                    selectedOverlap.fileSystemRealPath = cFullPath;
-                    free(cFullPath);
-
-                    // Check file properties...
-                    stat(selectedOverlap.fileSystemRealPath.c_str(), &selectedOverlap.fileStats);
-
-                    // Put a slash at the end of the computed dir resource (when dir)...
-                    if ((outFileInfo->isDirectory = S_ISDIR(selectedOverlap.fileStats.st_mode)) == true)
-                    {
-                        selectedOverlap.fileSystemRealPath += (selectedOverlap.fileSystemRealPath.back() == SLASHB ? "" : std::string(SLASH));
-                    }
-
-                    // Path OK, continue.
-
-                    // Check for transversal access hacking attempts...
-                    if (selectedOverlap.detectPathTraversal())
-                    {
-                        outFileInfo->isTransversal = true;
-                        return false;
-                    }
-
-                    pathFound = true;
-                    break;
+                    selectedOverlap.fileSystemRealPath += (selectedOverlap.fileSystemRealPath.back() == SLASHB ? "" : std::string(SLASH));
                 }
-            }
 
-            if (!pathFound)
-            {
-                return false;
+                // Path OK, continue.
+
+                // Check for transversal access hacking attempts...
+                if (selectedOverlap.detectPathTraversal())
+                {
+                    outFileInfo->isTransversal = true;
+                    return false;
+                }
+
+                pathFound = true;
+                break;
             }
+        }
+
+        if (!pathFound)
+        {
+            return false;
         }
     }
 

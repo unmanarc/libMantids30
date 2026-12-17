@@ -36,9 +36,17 @@ public:
     class StaticContentElement
     {
     public:
+        /** @brief Reference shared memory and compute its content validator. */
         void setData(const std::shared_ptr<Mantids30::Core::Memory::Containers::B_MEM>& data, const time_t &lastModifiedTime);
-        std::shared_ptr<Mantids30::Core::Memory::Containers::B_MEM> getData() { return data; }
-        std::string getETag();
+        /** @brief Copy content into owned memory retained by this entry and its shared data views. */
+        void setData(const std::string &content, const time_t &lastModifiedTime = 0);
+        /** @brief Return the shared memory view and retain its storage lifetime. */
+        std::shared_ptr<Mantids30::Core::Memory::Containers::B_MEM> getData() const { return data; }
+        /** @brief Return the precomputed content validator. */
+        std::string getETag() const;
+
+        std::string contentType; ///< Optional MIME override; otherwise infer it from the path.
+        std::map<std::string, std::string> httpHeaders; ///< Response headers applied before resource filters.
 
     private:
         std::shared_ptr<Mantids30::Core::Memory::Containers::B_MEM> data;

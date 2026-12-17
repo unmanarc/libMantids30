@@ -345,6 +345,20 @@ std::map<std::string, std::function<void()>> cases()
              require(server.resolveLocalFilePathFromURI2("/tmp/", {}, &info, "", false), "Registered static content not found");
              require(info.exists, "Registered static content marked missing");
              require(server.serverResponse.content.getStreamableObject()->toString() == "asset", "Wrong registered static content");
+             // String-backed entries own their data even after the source and entry are gone.
+             {
+                 HTTPv1_Server::StaticContentElement owned;
+                 owned.setData(std::string("owned asset"));
+                 owned.contentType = "application/example";
+                 owned.httpHeaders["X-Resource"] = "memory";
+                 server.addStaticContent("/owned", owned);
+             }
+             server.clientRequest.requestLine.setRequestURI("/owned");
+             require(server.resolveLocalFilePathFromURI2("", {}, &info), "Memory resource required a document root");
+             require(server.serverResponse.content.getStreamableObject()->toString() == "owned asset", "Static resource lost owned bytes");
+             require(server.serverResponse.contentType == "application/example", "Static MIME override was ignored");
+             require(server.serverResponse.headers.getOptionValueStringByName("X-Resource") == "memory", "Static response metadata missing");
+             require(!server.serverResponse.headers.exist("Last-Modified"), "Memory resource retained a connection timestamp");
          }}
     };
 }

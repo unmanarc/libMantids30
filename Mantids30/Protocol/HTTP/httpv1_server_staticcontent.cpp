@@ -7,6 +7,26 @@ using namespace Mantids30::Protocol;
 
 using namespace std;
 
+namespace Mantids30::Protocol::HTTP::Detail::StaticContent
+{
+/** @brief Keep the bytes and their non-owning memory view under one shared lifetime. */
+struct Storage
+{
+    /** @brief Copy bytes before creating the memory view; the string stays immutable. */
+    explicit Storage(const std::string &value) : content(value), data(content.data(), content.size()) {}
+
+    const std::string content;
+    Mantids30::Core::Memory::Containers::B_MEM data;
+};
+} // namespace Mantids30::Protocol::HTTP::Detail::StaticContent
+
+void Mantids30::Protocol::HTTP::HTTPv1_Server::StaticContentElement::setData(const std::string &content, const time_t &lastModifiedTime)
+{
+    auto storage = std::make_shared<Detail::StaticContent::Storage>(content);
+    // Aliasing shared ownership lets data views outlive their configuration entry safely.
+    setData(std::shared_ptr<Mantids30::Core::Memory::Containers::B_MEM>(storage, &storage->data), lastModifiedTime);
+}
+
 // StaticContentElement implementation
 void Mantids30::Protocol::HTTP::HTTPv1_Server::StaticContentElement::setData(const std::shared_ptr<Mantids30::Core::Memory::Containers::B_MEM>& data, const time_t &lastModifiedTime)
 {
@@ -41,7 +61,7 @@ void Mantids30::Protocol::HTTP::HTTPv1_Server::StaticContentElement::setData(con
     }
 }
 
-std::string Mantids30::Protocol::HTTP::HTTPv1_Server::StaticContentElement::getETag()
+std::string Mantids30::Protocol::HTTP::HTTPv1_Server::StaticContentElement::getETag() const
 {
     return this->etagHash;
 }
