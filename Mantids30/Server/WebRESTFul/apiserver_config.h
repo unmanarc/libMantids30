@@ -4,6 +4,7 @@
 #include "api_websocket_endpoints.h"
 #include "session.h"
 #include "request_match_expression.h"
+#include "pwa_config.h"
 #include <Mantids30/DataFormat/JWT/jwt.h>
 #include <Mantids30/Runtime/Logs/applog.h>
 #include <Mantids30/Runtime/Logs/rpclog.h>
@@ -13,6 +14,7 @@
 
 #include "resourcesfilter.h"
 #include <memory>
+#include <optional>
 #include <set>
 #include <string>
 #include <utility>
@@ -29,6 +31,21 @@ public:
 
     APIServerConfig() = default;
     ~APIServerConfig();
+
+    /**
+     * @brief Enable generated PWA resources; call before accepting client requests.
+     * @param settings Manifest, icon and resource settings copied after validation.
+     * @param error Optional diagnostic destination, cleared on success.
+     * @return false for invalid settings, preserving the previous PWA configuration.
+     * @note Link the manifest and registration script from the application's HTML.
+     */
+    bool setAsPWA(const PWAConfig &settings, std::string *error = nullptr);
+
+    /** @brief Disable generated PWA routes before accepting requests; existing browser registrations remain. */
+    void disablePWA();
+
+    /** @brief Return the active PWA settings, or nullptr when PWA support is disabled. */
+    [[nodiscard]] const PWAConfig *getPWAConfig() const;
 
     using DynamicInitialChecks = Mantids30::Protocol::HTTP::Status::Code (*)(Mantids30::Protocol::HTTP::HTTPv1_Base::Request *request, Mantids30::Protocol::HTTP::HTTPv1_Base::Response *response);
     DynamicInitialChecks dynamicInitialChecks = nullptr;
@@ -279,24 +296,19 @@ public:
      * does not have read access.
      */
     bool setDocumentRootPath(const std::string &value);
+    using StaticContentElement = Mantids30::Protocol::HTTP::HTTPv1_Server::StaticContentElement;
+
     /**
-     * @brief Adds a static content element to the web server.
-     *
-     * This function adds a static content element to the web server. The static content element is identified by its path
-     * and its content. The path parameter represents the location of the content element, while the content parameter
-     * represents the actual content that will be displayed.
-     *
-     * @param path The path of the static content element to be added.
-     * @param content The content of the static content element to be added.
-     *
-     * @return void.
+     * @brief Add or replace an owned memory resource before accepting requests.
+     * @param path Public resource path.
+     * @param content Bytes copied into shared storage.
+     * @param contentType Optional MIME override; an empty value uses extension detection.
+     * @param httpHeaders Optional response headers, subject to the regular resource filters.
      */
-    void addStaticContentElement(const std::string &path, const std::string &content);
-    /**
-     * @brief getStaticContentElements Get static content element...
-     * @return
-     */
-    std::map<std::string, std::shared_ptr<Mantids30::Core::Memory::Containers::B_MEM>> getStaticContentElements();
+    void addStaticContentElement(const std::string &path, const std::string &content, const std::string &contentType = "",
+                                 const std::map<std::string, std::string> &httpHeaders = {});
+    /** @brief Return a snapshot of the configured memory resources and their response metadata. */
+    std::map<std::string, StaticContentElement> getStaticContentElements();
 
     /**
      * @brief Adds an overlapped directory mapping for internal paths to filesystem paths.
@@ -324,6 +336,11 @@ public:
     [[nodiscard]] bool isDocumentRootPathAccesible() const;
 
 private:
+    /** @brief Remove PWA resources and settings while m_internalContentMutex is held. */
+    void clearPWAStaticContent();
+
+    std::optional<PWAConfig> m_pwaConfig; ///< Validated startup settings; disabled by default.
+
     /**
      * @brief Sets the document root path for serving files.
      *
@@ -343,9 +360,8 @@ private:
      */
     std::list<std::pair<std::string, std::string>> m_overlappedDirectories;
 
-    std::map<std::string, std::shared_ptr<Mantids30::Core::Memory::Containers::B_MEM>> m_staticContentElements;
+    std::map<std::string, StaticContentElement> m_staticContentElements;
     std::mutex m_internalContentMutex;
-    std::list<char *> m_memToBeFreed;
 };
 
 } // namespace Mantids30::Server::WebRESTFul

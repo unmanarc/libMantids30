@@ -102,6 +102,151 @@ using namespace IntegrationCases;
 std::vector<Case> integrationCases()
 {
     std::vector<Case> cases;
+    cases.push_back({"pwa.generated_resources_and_disabled_default", []
+    {
+        Engine engine;
+        require(!engine.config.getPWAConfig(), "PWA must be disabled by default");
+        require(sendRequest(engine, rawRequest("GET", "/manifest.webmanifest")).status == 404, "Disabled PWA route was exposed");
+        engine.config.addStaticContentElement("/existing.txt", "Existing memory resource");
+        WebRESTFul::PWAConfig pwa;
+        pwa.name = "Example \"Application\" \xe2\x98\x83";
+        pwa.description = "A web application";
+        require(engine.config.setAsPWA(pwa), "Cannot enable PWA");
+        const auto elements = engine.config.getStaticContentElements();
+        require(elements.size() == 4 && elements.count(pwa.manifestPath) == 1, "PWA resources were not registered as static content");
+        const auto manifest = sendRequest(engine, rawRequest("GET", "/manifest.webmanifest?version=1"));
+        require(manifest.status == 200, "Manifest unavailable without document root or JWT");
+        require(manifest.raw.find("application/manifest+json") != std::string::npos, "Manifest MIME type missing");
+        require(manifest.raw.find("no-cache") != std::string::npos, "Generated metadata must be revalidated");
+        require(manifest.raw.find("Last-Modified:") == std::string::npos, "Generated resource retained a connection timestamp");
+        HTTP::HTTPv1_Client parsedManifest(std::make_shared<StreamableString>());
+        feed(parsedManifest, manifest.raw);
+        const auto etag = parsedManifest.serverResponse.headers.getOptionValueStringByName("ETag");
+        require(!etag.empty(), "Generated resource has no content validator");
+        const auto unchanged = sendRequest(engine, rawRequest("GET", pwa.manifestPath, "", "If-None-Match: " + etag + "\r\n"));
+        require(unchanged.status == 304 && unchanged.body.empty(), "PWA resource revalidation failed");
+        const auto json = boost::json::parse(manifest.body);
+        require(json.at("name") == boost::json::value(pwa.name) && json.at("short_name") == boost::json::value(pwa.name), "Manifest name was not escaped or defaulted");
+        require(json.at("start_url") == "/" && json.at("scope") == "/" && json.at("display") == "standalone", "Manifest defaults changed");
+        require(json.at("icons").as_array().size() == 2, "Manifest icons missing");
+        const auto worker = sendRequest(engine, rawRequest("GET", "/service-worker.js"));
+        require(worker.status == 200 && worker.raw.find("application/javascript") != std::string::npos, "Worker unavailable or wrong MIME type");
+        require(worker.raw.find("Service-Worker-Allowed: /") != std::string::npos, "Worker scope header missing");
+        require(worker.body.find("caches.") == std::string::npos && worker.body.find("fetch") == std::string::npos, "Default worker must preserve network behavior");
+        const auto script = sendRequest(engine, rawRequest("GET", "/pwa-register.js"));
+        require(script.status == 200 && script.body.find("navigator.serviceWorker.register") != std::string::npos, "Registration script missing");
+        require(script.body.find("isSecureContext") != std::string::npos, "Registration must check secure context");
+        const auto posted = sendRequest(engine, rawRequest("POST", "/manifest.webmanifest"));
+        require(posted.status == 200 && posted.body == manifest.body, "PWA resource did not follow normal static method handling");
+        require(sendRequest(engine, rawRequest("GET", "/manifest.webmanifest/nested")).status == 404, "PWA route matched a prefix");
+        engine.config.disablePWA();
+        require(!engine.config.getPWAConfig(), "PWA was not disabled");
+        require(sendRequest(engine, rawRequest("GET", "/service-worker.js")).status == 404, "Disabled worker still served");
+        require(engine.config.getStaticContentElements().size() == 1, "Disabling PWA removed unrelated static content");
+        require(sendRequest(engine, rawRequest("GET", "/existing.txt")).body == "Existing memory resource", "Unrelated memory resource stopped working");
+        require(elements.at(pwa.manifestPath).getData()->toString().has_value(), "Detached memory resource lost its storage");
+    }});
+    cases.push_back({"pwa.custom_paths_scope_and_reconfiguration", []
+    {
+        Engine engine;
+        WebRESTFul::PWAConfig pwa;
+        pwa.name = "Scoped application";
+        pwa.shortName = "Scoped";
+        pwa.scope = "/app/";
+        pwa.startURL = "/app/home?source=pwa";
+        pwa.manifestPath = "/app/manifest.webmanifest";
+        pwa.serviceWorkerPath = "/assets/sw.js";
+        pwa.registrationScriptPath = "/app/register.js";
+        pwa.themeColor = "#123456";
+        require(engine.config.setAsPWA(pwa), "Cannot enable scoped PWA");
+        const auto manifest = sendRequest(engine, rawRequest("GET", pwa.manifestPath));
+        const auto json = boost::json::parse(manifest.body);
+        require(json.at("start_url") == boost::json::value(pwa.startURL) && json.at("id") == boost::json::value(pwa.scope)
+                    && json.at("theme_color") == boost::json::value(pwa.themeColor), "Scoped manifest values changed");
+        const auto worker = sendRequest(engine, rawRequest("GET", pwa.serviceWorkerPath));
+        require(worker.raw.find("Service-Worker-Allowed: /app/") != std::string::npos, "Nested worker did not allow application scope");
+        const auto script = sendRequest(engine, rawRequest("GET", pwa.registrationScriptPath));
+        require(script.body.find("\"/assets/sw.js\"") != std::string::npos && script.body.find("scope: \"/app/\"") != std::string::npos, "Registration paths changed");
+        require(sendRequest(engine, rawRequest("GET", "/manifest.webmanifest")).status == 404, "Default route survived custom settings");
+        pwa.name = "Updated";
+        require(engine.config.setAsPWA(pwa), "Cannot update PWA settings");
+        require(boost::json::parse(sendRequest(engine, rawRequest("GET", pwa.manifestPath)).body).at("name") == "Updated", "Repeated configuration retained stale content");
+        HTTP::HTTPv1_Client previousManifest(std::make_shared<StreamableString>());
+        feed(previousManifest, manifest.raw);
+        const auto previousETag = previousManifest.serverResponse.headers.getOptionValueStringByName("ETag");
+        const auto updated = sendRequest(engine, rawRequest("GET", pwa.manifestPath, "", "If-None-Match: " + previousETag + "\r\n"));
+        require(updated.status == 200, "Updated PWA manifest reused a stale content validator");
+        pwa.manifestPath = "/app/updated.webmanifest";
+        require(engine.config.setAsPWA(pwa), "Cannot move PWA resource path");
+        require(sendRequest(engine, rawRequest("GET", "/app/manifest.webmanifest")).status == 404, "Reconfiguration retained an obsolete PWA resource");
+        require(sendRequest(engine, rawRequest("GET", pwa.manifestPath)).status == 200, "Updated PWA resource path missing");
+    }});
+    cases.push_back({"pwa.invalid_settings_preserve_active_configuration", []
+    {
+        Engine engine;
+        WebRESTFul::PWAConfig valid;
+        valid.name = "Valid";
+        require(engine.config.setAsPWA(valid), "Cannot enable initial PWA");
+        std::vector<WebRESTFul::PWAConfig> invalid;
+        auto settings = valid;
+        settings.name.clear();
+        invalid.push_back(settings);
+        for (const std::string &path : {"https://other.test/", "//other.test/", "/app/../", "/app/%2e%2e/", "/app/\r\nInjected/", "app/"})
+        {
+            settings = valid;
+            settings.scope = path;
+            invalid.push_back(settings);
+        }
+        settings = valid;
+        settings.startURL = "https://other.test/";
+        invalid.push_back(settings);
+        settings = valid;
+        settings.scope = "/app/";
+        settings.startURL = "/application/";
+        invalid.push_back(settings);
+        settings = valid;
+        settings.manifestPath = settings.serviceWorkerPath;
+        invalid.push_back(settings);
+        settings = valid;
+        settings.display = "invalid";
+        invalid.push_back(settings);
+        settings = valid;
+        settings.icons.clear();
+        invalid.push_back(settings);
+        for (const auto &pwa : invalid)
+        {
+            std::string error;
+            require(!engine.config.setAsPWA(pwa, &error) && !error.empty(), "Invalid PWA settings accepted without diagnostic");
+            require(engine.config.getPWAConfig()->name == "Valid", "Invalid settings replaced active configuration");
+        }
+        std::string error = "previous failure";
+        require(valid.validate(&error) && error.empty(), "Successful validation retained stale diagnostic");
+    }});
+    cases.push_back({"pwa.head_and_initial_checks", []
+    {
+        Engine engine;
+        WebRESTFul::PWAConfig pwa;
+        pwa.name = "HEAD application";
+        require(engine.config.setAsPWA(pwa), "Cannot enable PWA");
+        const auto expectedLength = std::to_string(sendRequest(engine, rawRequest("GET", pwa.manifestPath)).body.size());
+        auto socket = std::make_shared<Mantids30::Network::Sockets::Socket_Stream_Dummy>();
+        auto handler = engine.createNewAPIServer_ClientHandler(&engine, socket);
+        handler->config = &engine.config;
+        feed(*handler, rawRequest("HEAD", pwa.manifestPath));
+        const auto raw = socket->getReceiver()->toString();
+        require(raw.has_value(), "Cannot read HEAD response");
+        HTTP::HTTPv1_Client parser(std::make_shared<StreamableString>());
+        parser.clientRequest.requestLine.setHTTPMethod("HEAD");
+        feed(parser, *raw);
+        require(parser.serverResponse.status.getCode() == Code::S_200_OK, "PWA HEAD failed");
+        require(raw->substr(raw->find("\r\n\r\n") + 4).empty(), "HEAD response contained a body");
+        require(parser.serverResponse.headers.getOptionValueStringByName("Content-Length") == expectedLength, "HEAD lost resource length");
+        engine.config.dynamicInitialChecks = +[](HTTP::HTTPv1_Base::Request *, HTTP::HTTPv1_Base::Response *)
+        {
+            return Code::S_403_FORBIDDEN;
+        };
+        require(sendRequest(engine, rawRequest("GET", pwa.manifestPath)).status == 403, "PWA bypassed initial application checks");
+    }});
     const auto routeHandler = +[](const std::string &path, HTTP::HTTPv1_Base::Request *, HTTP::HTTPv1_Base::Response *response,
                                   const std::shared_ptr<void> &object, const WebRESTFul::Sessions::SessionInfo *) -> Code
     {
@@ -110,6 +255,28 @@ std::vector<Case> integrationCases()
         response->setContentDataStreamer(body);
         return Code::S_200_OK;
     };
+    cases.push_back({"pwa.regular_resource_filters_and_routing", [routeHandler]
+    {
+        Engine engine;
+        WebRESTFul::PWAConfig pwa;
+        pwa.name = "Filtered application";
+        require(engine.config.setAsPWA(pwa), "Cannot enable PWA");
+        engine.config.resourceFilter = std::make_shared<WebRESTFul::ResourcesFilter>();
+        WebRESTFul::ResourcesFilter::Filter deny;
+        deny.uriRegexs = {"/manifest[.]webmanifest"};
+        WebRESTFul::ResourcesFilter::Action action;
+        action.type = WebRESTFul::ResourcesFilter::ActionType::DENY;
+        deny.actions.push_back(action);
+        engine.config.resourceFilter->addFilter(deny);
+        require(sendRequest(engine, rawRequest("GET", pwa.manifestPath)).status == 403, "PWA memory resource bypassed resource filters");
+        require(sendRequest(engine, rawRequest("GET", pwa.serviceWorkerPath)).status == 200, "Unmatched resource filter blocked the worker");
+        engine.config.redirections[pwa.manifestPath] = "/other";
+        require(sendRequest(engine, rawRequest("GET", pwa.manifestPath)).status == 307, "PWA resource bypassed normal redirections");
+        engine.config.redirections.clear();
+        engine.config.dynamicRequestHandlersByRoute.emplace_back("/",
+            WebRESTFul::APIServerConfig::DynamicRequestHandlerDef{routeHandler, std::make_shared<std::string>("dynamic")});
+        require(sendRequest(engine, rawRequest("GET", pwa.manifestPath)).body == "dynamic/manifest.webmanifest", "PWA resource bypassed normal dynamic routing");
+    }});
     cases.push_back({"dynamic_routes.config_order_and_duplicate_paths", [routeHandler]
     {
         Application app;

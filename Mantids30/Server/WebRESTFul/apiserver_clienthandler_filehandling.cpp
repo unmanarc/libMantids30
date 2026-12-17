@@ -158,21 +158,8 @@ Mantids30::Protocol::HTTP::Status::Code APIServer_ClientHandler::handleRegularFi
     Mantids30::Protocol::HTTP::Status::Code ret = Mantids30::Protocol::HTTP::Status::Code::S_404_NOT_FOUND;
     LocalRequestedFileInfo fileInfo;
 
-    if (config->getDocumentRootPath().empty())
-    {
-        return Mantids30::Protocol::HTTP::Status::Code::S_404_NOT_FOUND;
-    }
-
-    // Configuration resources share the regular resolver and resource filters.
-    for (const auto &element : config->getStaticContentElements())
-    {
-        if (!verifyStaticContentExistence(element.first))
-        {
-            StaticContentElement content;
-            content.setData(element.second, 0);
-            addStaticContent(element.first, content);
-        }
-    }
+    // Share configured resources and refresh replacements/removals on persistent connections.
+    setStaticContentElements(config->getStaticContentElements());
 
     if ((resolveLocalFilePathFromURI2(config->getDocumentRootPath(), config->getOverlappedDirectories(), &fileInfo, ".html")
          || resolveLocalFilePathFromURI2(config->getDocumentRootPath(), config->getOverlappedDirectories(), &fileInfo, "index.html")
@@ -282,7 +269,7 @@ Mantids30::Protocol::HTTP::Status::Code APIServer_ClientHandler::handleRegularFi
         serverResponse.setContentDataStreamer(nullptr);
     }
 
-    if (ret == Mantids30::Protocol::HTTP::Status::Code::S_404_NOT_FOUND && !config->redirectPathOn404.empty())
+    if (ret == Mantids30::Protocol::HTTP::Status::Code::S_404_NOT_FOUND && !config->getDocumentRootPath().empty() && !config->redirectPathOn404.empty())
     {
         ret = serverResponse.setRedirectLocation(config->redirectPathOn404);
     }

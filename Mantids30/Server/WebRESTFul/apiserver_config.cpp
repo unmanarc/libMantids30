@@ -1,16 +1,50 @@
 #include "apiserver_config.h"
-#include <cstring>
 #include <memory>
 
 using namespace Mantids30::Server::WebRESTFul;
 
-APIServerConfig::~APIServerConfig()
+bool APIServerConfig::setAsPWA(const PWAConfig &settings, std::string *error)
 {
-    for (char *i : m_memToBeFreed)
+    if (!settings.validate(error))
     {
-        free(i);
+        return false;
     }
+    // Generate once, before changing the active configuration or its resource paths.
+    PWAConfig settingsCopy = settings;
+    const auto elements = settingsCopy.createStaticContentElements();
+    std::lock_guard<std::mutex> lock(m_internalContentMutex);
+    clearPWAStaticContent();
+    m_pwaConfig = std::move(settingsCopy);
+    for (const auto &element : elements)
+    {
+        m_staticContentElements[element.first] = element.second;
+    }
+    return true;
 }
+
+void APIServerConfig::disablePWA()
+{
+    std::lock_guard<std::mutex> lock(m_internalContentMutex);
+    clearPWAStaticContent();
+}
+
+void APIServerConfig::clearPWAStaticContent()
+{
+    if (m_pwaConfig)
+    {
+        m_staticContentElements.erase(m_pwaConfig->manifestPath);
+        m_staticContentElements.erase(m_pwaConfig->serviceWorkerPath);
+        m_staticContentElements.erase(m_pwaConfig->registrationScriptPath);
+    }
+    m_pwaConfig.reset();
+}
+
+const PWAConfig *APIServerConfig::getPWAConfig() const
+{
+    return m_pwaConfig ? &*m_pwaConfig : nullptr;
+}
+
+APIServerConfig::~APIServerConfig() = default;
 
 void APIServerConfig::setSoftwareVersion(const uint32_t major, const uint32_t minor, const uint32_t subminor, const std::string &subText)
 {
@@ -77,18 +111,15 @@ bool APIServerConfig::setDocumentRootPath(const std::string &value)
     return true;
 }
 
-void APIServerConfig::addStaticContentElement(const std::string &path, const std::string &content)
+void APIServerConfig::addStaticContentElement(const std::string &path, const std::string &content, const std::string &contentType,
+                                             const std::map<std::string, std::string> &httpHeaders)
 {
+    StaticContentElement element;
+    element.setData(content);
+    element.contentType = contentType;
+    element.httpHeaders = httpHeaders;
     std::lock_guard<std::mutex> lck(m_internalContentMutex);
-    // TODO: update.... (when no http clients running)
-    if (m_staticContentElements.find(path) == m_staticContentElements.end())
-    {
-        char *xmem = static_cast<char *>(malloc(content.size() + 1));
-        xmem[content.size()] = 0;
-        memcpy(xmem, content.c_str(), content.size());
-        m_staticContentElements[path] = std::make_shared<Mantids30::Core::Memory::Containers::B_MEM>(xmem, content.size());
-        m_memToBeFreed.push_back(xmem);
-    }
+    m_staticContentElements[path] = std::move(element);
 }
 
 bool APIServerConfig::addOverlappedDirectory(std::string internalPath, std::string fsPath)
@@ -128,7 +159,7 @@ const std::list<std::pair<std::string, std::string> > &APIServerConfig::getOverl
     return m_overlappedDirectories;
 }
 
-std::map<std::string, std::shared_ptr<Mantids30::Core::Memory::Containers::B_MEM> > APIServerConfig::getStaticContentElements()
+std::map<std::string, APIServerConfig::StaticContentElement> APIServerConfig::getStaticContentElements()
 {
     std::lock_guard<std::mutex> lck(m_internalContentMutex);
     return m_staticContentElements;
