@@ -44,6 +44,57 @@ static void resolveConfigurationVariables(boost::property_tree::ptree &config, c
     }
 }
 
+/** @brief Read optional PWA settings with variable substitution and report invalid configuration. */
+static bool configurePWA(Mantids30::Server::WebRESTFul::APIServerConfig &webConfig, const boost::property_tree::ptree &config,
+                         Mantids30::Runtime::Logs::AppLog *appLog, const std::string &serviceName,
+                         const std::map<std::string, std::string> &vars)
+{
+    try
+    {
+        if (!config.get_child_optional("PWA.Enabled") || !PropertyTree::get<bool>(config, "PWA.Enabled", vars))
+        {
+            return true;
+        }
+        Mantids30::Server::WebRESTFul::PWAConfig pwa;
+        pwa.name = serviceName;
+        // Keep option names and their value-object destinations together to share default handling.
+        const std::pair<const char *, std::string *> fields[] = {
+            {"Name", &pwa.name}, {"ShortName", &pwa.shortName}, {"Description", &pwa.description},
+            {"StartURL", &pwa.startURL}, {"Scope", &pwa.scope}, {"Display", &pwa.display},
+            {"ThemeColor", &pwa.themeColor}, {"BackgroundColor", &pwa.backgroundColor},
+            {"ManifestPath", &pwa.manifestPath}, {"ServiceWorkerPath", &pwa.serviceWorkerPath},
+            {"RegistrationScriptPath", &pwa.registrationScriptPath}};
+        for (const auto &field : fields)
+        {
+            *field.second = PropertyTree::get<std::string>(config, std::string("PWA.") + field.first, *field.second, vars);
+        }
+        if (const auto icons = config.get_child_optional("PWA.Icons"))
+        {
+            pwa.icons.clear();
+            for (const auto &entry : *icons)
+            {
+                Mantids30::Server::WebRESTFul::PWAConfig::Icon icon;
+                icon.src = PropertyTree::get<std::string>(entry.second, "Src", vars);
+                icon.sizes = PropertyTree::get<std::string>(entry.second, "Sizes", vars);
+                icon.type = PropertyTree::get<std::string>(entry.second, "Type", icon.type, vars);
+                icon.purpose = PropertyTree::get<std::string>(entry.second, "Purpose", icon.purpose, vars);
+                pwa.icons.push_back(std::move(icon));
+            }
+        }
+        std::string error;
+        if (webConfig.setAsPWA(pwa, &error))
+        {
+            return true;
+        }
+        appLog->log0(__func__, LogLevel::CRITICAL, "Invalid PWA configuration: %s", error.c_str());
+    }
+    catch (const boost::property_tree::ptree_error &error)
+    {
+        appLog->log0(__func__, LogLevel::CRITICAL, "Invalid PWA configuration: %s", error.what());
+    }
+    return false;
+}
+
 /**
  * @brief Describe a failed TLS credential load using its OS and OpenSSL errors.
  * @param filePath Resolved credential filename, relative to the current working directory or absolute.
@@ -303,6 +354,11 @@ Mantids30::Server::WebRESTFul::Engine *Mantids30::ConfigBuilder::Server_WebRESTF
                 appLog->log0(__func__, LogLevel::CRITICAL, "[%p] We need at least a JWT Validator.", reinterpret_cast<void *>(webServer));
                 return nullptr;
             }
+        }
+
+        if (!configurePWA(webServer->config, config, appLog.get(), serviceName, vars))
+        {
+            return nullptr;
         }
 
         // Setup the callbacks:

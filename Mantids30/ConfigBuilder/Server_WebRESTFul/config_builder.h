@@ -18,7 +18,7 @@ class Builder
 public:
     Builder() = default;
     /**
-     * @brief Create a REST engine with listeners, resources, authentication and proxies.
+     * @brief Create a REST engine with listeners, resources, authentication, optional PWA metadata and proxies.
      * @param ptr Web server configuration.
      * @param log Application logger.
      * @param rpcLog RPC logger.

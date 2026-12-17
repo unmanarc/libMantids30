@@ -92,6 +92,47 @@ static void checkRESTDefaults()
     require(bool(engine), "REST builder rejected missing optional Threads block");
     require(engine->config.getDocumentRootPath() == files.root.string(), "REST builder changed the configured root");
     require(!config.get_child_optional("Threads"), "REST builder changed its input configuration");
+    require(!engine->config.getPWAConfig(), "REST builder enabled PWA by default");
+}
+
+/** @brief Build PWA settings from general web configuration and reject invalid enabled blocks. */
+static void checkRESTPWA()
+{
+    Files files;
+    const auto log = std::make_shared<AppLog>(0);
+    auto config = files.restConfig();
+    config.put("PWA.Enabled", "%ENABLED%");
+    config.put("PWA.Name", "%NAME%");
+    config.put("PWA.ShortName", "Test");
+    config.put("PWA.Scope", "/app/");
+    config.put("PWA.StartURL", "/app/home?source=pwa");
+    config.put("PWA.ThemeColor", "#123456");
+    config.put("PWA.ManifestPath", "/app/manifest.webmanifest");
+    config.put("PWA.ServiceWorkerPath", "/assets/worker.js");
+    config.put("PWA.RegistrationScriptPath", "/app/register.js");
+    config.put("PWA.Icons.Small.Src", "%ICON_ROOT%/192.png");
+    config.put("PWA.Icons.Small.Sizes", "192x192");
+    config.put("PWA.Icons.Large.Src", "%ICON_ROOT%/512.png");
+    config.put("PWA.Icons.Large.Sizes", "512x512");
+    config.put("PWA.Icons.Large.Purpose", "any maskable");
+    const std::map<std::string, std::string> vars{{"ENABLED", "true"}, {"NAME", "Configured application"}, {"ICON_ROOT", "/assets"}};
+    const std::unique_ptr<Engine> engine(RESTBuilder::createRESTfulEngine(config, log, {}, "test", "", REST_ENGINE_NOCONFIG_JWT | REST_ENGINE_DISABLE_RESOURCES, vars));
+    require(bool(engine), "REST builder rejected valid PWA configuration");
+    const auto pwa = engine->config.getPWAConfig();
+    require(pwa && pwa->name == "Configured application" && pwa->shortName == "Test", "PWA names or variables lost");
+    require(pwa->scope == "/app/" && pwa->startURL == "/app/home?source=pwa", "PWA launch settings lost");
+    require(pwa->themeColor == "#123456" && pwa->icons[0].src == "/assets/192.png", "PWA theme or icons lost");
+    require(pwa->serviceWorkerPath == "/assets/worker.js" && pwa->registrationScriptPath == "/app/register.js", "PWA resource paths lost");
+    require(config.get<std::string>("PWA.Name") == "%NAME%", "PWA builder modified its input");
+    for (const auto &field : {"PWA.Enabled", "PWA.Scope", "PWA.Display", "PWA.Icons.Small.Src"})
+    {
+        auto invalid = config;
+        invalid.put(field, "invalid");
+        const auto references = log.use_count();
+        const std::unique_ptr<Engine> rejected(RESTBuilder::createRESTfulEngine(invalid, log, {}, "test", "", REST_ENGINE_NOCONFIG_JWT, vars));
+        require(!rejected, "REST builder accepted invalid PWA configuration");
+        require(log.use_count() == references, "Invalid PWA configuration leaked engine or logs");
+    }
 }
 
 /** @brief Disabling resources must bypass path lookup for both empty and nonexistent roots. */
@@ -499,7 +540,7 @@ int main(int argc, char **argv)
     {
         require(argc == 2, "Expected a test case name");
         const std::map<std::string, void (*)()> cases{{"rest_defaults", checkRESTDefaults}, {"rest_resources", checkRESTResources},
-            {"rest_cleanup", checkRESTCleanup}, {"log_schedule", checkLogSchedule}, {"log_format", checkLogFormat},
+            {"rest_cleanup", checkRESTCleanup}, {"rest_pwa", checkRESTPWA}, {"log_schedule", checkLogSchedule}, {"log_format", checkLogFormat},
             {"log_start", checkLogStart}, {"jwt_newlines", checkJWTNewlines}, {"jwt_creation", checkJWTCreation},
             {"jwt_key_sizes", checkJWTKeySizes}, {"jwt_invalid_sizes", checkJWTInvalidSizes},
             {"jwt_ecdsa", checkJWTECDSA}, {"jwt_ecdsa_vector", checkJWTECDSAVector}, {"jwt_retry", checkJWTRetry}, {"jwt_same_path", checkJWTSamePath}, {"jwt_existing", checkJWTExisting}};
