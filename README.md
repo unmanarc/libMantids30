@@ -162,6 +162,7 @@ Public namespaces and source directories follow the same `Mantids30/<Group>/<Mod
 For new web applications, start with the [MantidsLang guide](docs/MANTIDSLANG-GUIDE.md),
 [backend tutorial](docs/BACKEND-GUIDE.md) and
 [application programming style](docs/WEBAPP-PROGRAMMING-STYLE.md).
+The [PWA guide](docs/PWA.md) explains installable web application configuration.
 
 See the [namespace guide](docs/NAMESPACES.md) for the public API layout and usage examples.
 
