@@ -98,6 +98,7 @@ public:
      * @brief startInBackground Starts the server in the background.
      *
      * This method will initiate the server's operation based on the configuration set by either `setAcceptMultiThreaded` or `setAcceptPoolThreaded`.
+     * Logs the active PWA settings at INFO level when an application logger is configured.
      */
     void startInBackground();
 

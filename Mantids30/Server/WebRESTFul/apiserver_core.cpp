@@ -96,6 +96,20 @@ void APIServerCore::startInBackground()
         throw std::runtime_error("Acceptor type not defined in API Web Engine Core.");
         break;
     }
+
+    // Report the final settings for both programmatic and builder-based PWA configuration.
+    if (config.appLog)
+    {
+        if (const auto pwa = config.getPWAConfig())
+        {
+            config.appLog->log0("PWA", Mantids30::Runtime::Logs::LogLevel::INFO,
+                                "Service started with PWA enabled: name='%s', shortName='%s', display='%s', startURL='%s', scope='%s', "
+                                "manifest='%s', serviceWorker='%s', registrationScript='%s', icons=%zu",
+                                pwa->name.c_str(), (pwa->shortName.empty() ? pwa->name : pwa->shortName).c_str(),
+                                pwa->display.c_str(), pwa->startURL.c_str(), pwa->scope.c_str(), pwa->manifestPath.c_str(),
+                                pwa->serviceWorkerPath.c_str(), pwa->registrationScriptPath.c_str(), pwa->icons.size());
+        }
+    }
 }
 
 void APIServerCore::setWebsocketEndpoints(const std::shared_ptr<Mantids30::Server::WebRESTFul::WebSocket::Endpoints> &newWebsocketEndpoints)

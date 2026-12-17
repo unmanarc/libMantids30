@@ -36,6 +36,12 @@ configured paths. `getPWAConfig()` returns the active settings or `nullptr`.
 service workers already installed in browsers. These methods configure startup
 state and must not run concurrently with requests.
 
+When the service starts through `startInBackground()`, the application logger
+emits an `INFO` message in the `PWA` module if PWA is enabled. It includes the
+name, effective short name, display mode, start URL, scope, generated resource
+paths and icon count. This applies to both direct configuration and the builder,
+using the logger assigned to `engine.config.appLog` at startup.
+
 ## Configure through the builder
 
 Place a `PWA` block inside the same general web configuration subtree passed to
